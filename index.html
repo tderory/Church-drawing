@@ -1,0 +1,2105 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Plan d'Église</title>
+<link rel="manifest" href="./manifest.json">
+<meta name="theme-color" content="#1f2937">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Plan Église">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<style>
+  :root {
+    --bg: #f8f6f1;
+    --panel: #ffffff;
+    --border: #dcd7cc;
+    --text: #1f2937;
+    --muted: #6b7280;
+    --accent: #1d4ed8;
+    --accent-bg: #eff6ff;
+    --danger: #dc2626;
+    --nef: #2563eb;
+    --transept: #059669;
+    --chevet: #d97706;
+    --merged: #7c3aed;
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+
+  body, html {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: var(--bg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: var(--text);
+  }
+
+  .top-header {
+    position: fixed; top: 0; left: 0; right: 0;
+    background: var(--panel); border-bottom: 1px solid var(--border);
+    z-index: 25; box-shadow: 0 1px 5px rgba(0,0,0,0.06);
+  }
+
+  .stepper {
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    padding: 6px 8px 4px; gap: 6px;
+  }
+
+  .step-tab {
+    height: 36px; border-radius: 9px; border: 1px solid var(--border);
+    background: #f9fafb; color: var(--muted);
+    font-size: 12px; font-weight: 700; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; gap: 5px;
+  }
+  .step-tab.active { background: var(--text); color: #fff; border-color: var(--text); }
+  .step-num {
+    width: 18px; height: 18px; border-radius: 50%;
+    background: rgba(0,0,0,0.08); font-size: 11px;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .step-tab.active .step-num { background: rgba(255,255,255,0.22); }
+
+  .action-bar {
+    height: 44px; padding: 0 8px 4px;
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  }
+
+  .btn-group {
+    display: flex; align-items: center; gap: 5px;
+    overflow-x: auto; scrollbar-width: none;
+  }
+  .btn-group::-webkit-scrollbar { display: none; }
+
+  .top-btn {
+    height: 34px; padding: 0 10px; border-radius: 8px;
+    border: 1px solid var(--border); background: #fff; color: var(--text);
+    font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 4px;
+    cursor: pointer; white-space: nowrap; flex-shrink: 0;
+  }
+  .top-btn:active { transform: scale(0.96); }
+  .top-btn.active { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); }
+  .top-btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .top-btn.dark { background: var(--text); color: #fff; border-color: var(--text); }
+  .top-btn.danger { color: var(--danger); border-color: #fecaca; background: #fef2f2; }
+
+  #canvas {
+    position: fixed; top: 90px; bottom: 72px; left: 0; right: 0;
+    width: 100%; height: calc(100% - 162px);
+    touch-action: none; display: block; cursor: crosshair;
+  }
+
+  .hint-pill {
+    position: fixed; top: 98px; left: 50%; transform: translateX(-50%);
+    background: rgba(31, 41, 55, 0.86); color: #fff;
+    padding: 5px 12px; border-radius: 20px; font-size: 11.5px;
+    pointer-events: none; z-index: 15; white-space: nowrap;
+    max-width: 94vw; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  .scale-bar-hud {
+    position: fixed; left: 12px; top: 130px;
+    background: rgba(255,255,255,0.88); border: 1px solid var(--border);
+    border-radius: 8px; padding: 4px 8px; z-index: 14;
+    pointer-events: none; font-size: 11px; font-weight: 700; color: var(--text);
+    display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  }
+  .scale-bar-line {
+    height: 5px; border-left: 2px solid var(--text); border-right: 2px solid var(--text);
+    border-bottom: 2px solid var(--text); width: 60px;
+  }
+
+  .zoom-controls {
+    position: fixed; right: 10px; bottom: 84px;
+    display: flex; flex-direction: column; gap: 6px; z-index: 15;
+  }
+  .zoom-btn {
+    width: 38px; height: 38px; border-radius: 50%;
+    border: 1px solid var(--border); background: rgba(255,255,255,0.94);
+    font-size: 17px; font-weight: bold; color: var(--text);
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.08); cursor: pointer;
+  }
+
+  .sub-bar {
+    position: fixed; left: 10px; bottom: 84px;
+    display: flex; gap: 6px; z-index: 15; flex-wrap: wrap; align-items: center;
+    max-width: calc(100% - 66px);
+  }
+  .sub-btn {
+    height: 34px; padding: 0 11px; border-radius: 17px;
+    border: 1px solid var(--border); background: rgba(255,255,255,0.95);
+    font-size: 12px; font-weight: 600; color: var(--text);
+    box-shadow: 0 2px 6px rgba(0,0,0,0.08); cursor: pointer;
+  }
+  .sub-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .sub-btn.z-nef.active { background: var(--nef); border-color: var(--nef); }
+  .sub-btn.z-transept.active { background: var(--transept); border-color: var(--transept); }
+  .sub-btn.z-chevet.active { background: var(--chevet); border-color: var(--chevet); }
+
+  .size-stepper {
+    display: inline-flex; align-items: center; gap: 4px;
+    background: rgba(255,255,255,0.96); border: 1px solid var(--border);
+    border-radius: 17px; padding: 2px 6px; height: 34px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.08); font-size: 12px; font-weight: 700;
+  }
+  .size-stepper button {
+    width: 26px; height: 26px; border-radius: 50%; border: none;
+    background: #f3f4f6; color: var(--text); font-size: 15px; font-weight: 700;
+    cursor: pointer; display: flex; align-items: center; justify-content: center;
+  }
+  .size-stepper button:active { background: #e5e7eb; }
+  .size-stepper span { min-width: 44px; text-align: center; }
+
+  .scale-drawer {
+    position: fixed; left: 10px; right: 10px; bottom: 80px;
+    background: rgba(255,255,255,0.98); border: 1px solid var(--border);
+    border-radius: 14px; padding: 12px; z-index: 22;
+    box-shadow: 0 6px 22px rgba(0,0,0,0.16); display: none;
+  }
+  .scale-drawer.open { display: block; }
+  .scale-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 8px; gap: 6px;
+  }
+  .scale-targets { display: flex; gap: 5px; flex-wrap: wrap; }
+  .scale-calib {
+    display: flex; align-items: center; justify-content: space-between;
+    background: #f3f4f6; border-radius: 8px; padding: 6px 10px;
+    margin-bottom: 8px; font-size: 12px; font-weight: 600; gap: 8px;
+  }
+  .scale-calib input, .meter-input {
+    width: 64px; padding: 4px 6px; border: 1px solid var(--border);
+    border-radius: 6px; font-size: 13px; font-weight: 700; text-align: right;
+    background: #fff; color: var(--text); user-select: text;
+  }
+  .scale-row {
+    display: grid; grid-template-columns: 72px 1fr 78px;
+    align-items: center; gap: 8px; margin: 6px 0; font-size: 12px; font-weight: 600;
+  }
+  .scale-row input[type="range"] { width: 100%; accent-color: var(--accent); height: 26px; }
+  .meter-box { display: flex; align-items: center; gap: 3px; justify-content: flex-end; }
+  .scale-footer {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-top: 8px; gap: 6px; font-size: 11px; color: var(--muted);
+  }
+
+  .bottom-bar {
+    position: fixed; bottom: 0; left: 0; right: 0; height: 72px;
+    background: var(--panel); border-top: 1px solid var(--border);
+    display: flex; align-items: stretch; justify-content: space-around;
+    padding: 6px 4px; gap: 3px; z-index: 20;
+    box-shadow: 0 -1px 6px rgba(0,0,0,0.05);
+  }
+
+  .tool-btn {
+    flex: 1; border: 1px solid transparent; background: transparent; border-radius: 10px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 2px; cursor: pointer; color: var(--muted); padding: 4px 1px; min-width: 0;
+  }
+  .tool-btn svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 2; }
+  .tool-btn span { font-size: 10px; font-weight: 600; white-space: nowrap; }
+  .tool-btn.active { background: var(--accent-bg); color: var(--accent); border-color: #bfdbfe; }
+  .tool-btn.cut.active { background: #fff7ed; color: #c2410c; border-color: #fed7aa; }
+  .tool-btn.eraser.active { background: #fef2f2; color: var(--danger); border-color: #fecaca; }
+  .tool-btn.merge-action { background: var(--merged); color: #fff; font-weight: 700; }
+  .tool-btn.export-action { background: var(--text); color: #fff; font-weight: 700; }
+  .tool-btn:disabled { opacity: 0.4; pointer-events: none; }
+
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.4);
+    display: none; align-items: center; justify-content: center; z-index: 50; padding: 16px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    background: #fff; border-radius: 14px; padding: 16px; width: 100%; max-width: 340px;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+  }
+  .modal h3 { margin: 0 0 10px; font-size: 16px; }
+  .modal input {
+    width: 100%; padding: 10px 12px; font-size: 15px;
+    border: 1px solid var(--border); border-radius: 8px; margin-bottom: 12px; user-select: text;
+  }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+</style>
+</head>
+<body>
+
+  <div class="top-header">
+    <div class="stepper">
+      <button class="step-tab active" data-step="1"><span class="step-num">1</span>Esquisse</button>
+      <button class="step-tab" data-step="2"><span class="step-num">2</span>Précision</button>
+      <button class="step-tab" data-step="3"><span class="step-num">3</span>Fusion & SVG</button>
+    </div>
+    <div class="action-bar" id="actionBar"></div>
+  </div>
+
+  <div class="hint-pill" id="hintPill"></div>
+  <div class="scale-bar-hud" id="scaleHud">
+    <span id="scaleHudLabel">5 m</span>
+    <div class="scale-bar-line" id="scaleHudLine"></div>
+  </div>
+
+  <canvas id="canvas"></canvas>
+  <div class="sub-bar" id="subBar"></div>
+
+  <!-- PANNEAU ÉCHELLE EN MÈTRES -->
+  <div class="scale-drawer" id="scaleDrawer">
+    <div class="scale-header">
+      <div class="scale-targets" id="scaleTargets">
+        <button class="sub-btn active" data-target="all">Ensemble</button>
+        <button class="sub-btn z-nef" data-target="nef">Nef</button>
+        <button class="sub-btn z-transept" data-target="transept">Transept</button>
+        <button class="sub-btn z-chevet" data-target="chevet">Chevet</button>
+      </div>
+      <button class="top-btn" id="btnCloseScale">✕</button>
+    </div>
+
+    <div class="scale-calib">
+      <span>Étalonnage : 1 carreau =</span>
+      <div class="meter-box">
+        <input type="number" id="inGridMeters" value="2" step="0.5" min="0.2" max="50">
+        <span>m</span>
+      </div>
+    </div>
+
+    <div class="scale-row">
+      <span>Global</span>
+      <input type="range" id="slUniform" min="40" max="200" value="100">
+      <span id="valUniform" style="text-align:right;">100%</span>
+    </div>
+    <div class="scale-row">
+      <span>Long. (X)</span>
+      <input type="range" id="slX" min="40" max="200" value="100">
+      <div class="meter-box"><input type="number" class="meter-input" id="inMetersX" step="0.5" min="0.5"><span>m</span></div>
+    </div>
+    <div class="scale-row">
+      <span>Larg. (Y)</span>
+      <input type="range" id="slY" min="40" max="200" value="100">
+      <div class="meter-box"><input type="number" class="meter-input" id="inMetersY" step="0.5" min="0.5"><span>m</span></div>
+    </div>
+
+    <div class="scale-footer">
+      <span id="scaleTip">Jonctions & courbes ajustées • Touche un mur pour l'assigner</span>
+      <div style="display:flex; gap:6px;">
+        <button class="top-btn" id="btnResetScale">Annuler</button>
+        <button class="top-btn primary" id="btnApplyScale">Appliquer</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="zoom-controls">
+    <button class="zoom-btn" id="btnZoomIn">+</button>
+    <button class="zoom-btn" id="btnZoomOut">−</button>
+    <button class="zoom-btn" id="btnResetView" title="Recentrer">⌖</button>
+  </div>
+
+  <div class="bottom-bar" id="bottomBar"></div>
+
+  <div class="modal-backdrop" id="noteModal">
+    <div class="modal">
+      <h3>Annotation de terrain</h3>
+      <input type="text" id="noteInput" placeholder="Ex. : reprise maçonnerie, 4,20 m...">
+      <div class="modal-actions">
+        <button class="top-btn" id="noteCancel">Annuler</button>
+        <button class="top-btn dark" id="noteSave">Valider</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+
+  // --- CONSTANTES & ÉTAT ---
+  const GRID_SIZE = 40;
+  let metersPerGrid = 2.0;
+  let step = 1;
+
+  let elements = [];
+  let history = [[]];
+  let historyIndex = 0;
+
+  let sketchZone = 'auto';
+  let rawStroke = [];
+
+  let currentTool = 'wall'; // wall | arc | cut | vault | pier | scale | note | eraser
+  let wallStyle = 'solid';
+  let arcMode = 'simple'; // 'simple' | 'chapel'
+  let vaultMode = 'rect'; // 'rect' | 'radial'
+  let pierStyle = 'round';
+  let pierSize = 7; // Rayon de la pile en pixels monde (ajustable)
+  let snapMode = true;
+  let symmetryMode = true;
+
+  // Échelle
+  let scaleOpen = false;
+  let scaleTarget = 'all';
+  let scaleSnapshot = null;
+  let scaleBaseBBox = null;
+
+  // Fusion
+  let selectedIds = new Set();
+  let nextId = 1;
+
+  // Caméra & Pointeurs
+  let view = { x: 0, y: 0, scale: 1 };
+  const pointers = new Map();
+  let isDrawing = false;
+  let isPinching = false;
+  let startWorld = null;
+  let currentWorld = null;
+  let activeRadialCenter = null;
+  let activeParallelRef = null; // Mur de référence pour garantir le parallélisme des travées droites
+  let snappedIndicator = null;
+  let lastPinchDist = 0;
+  let lastPinchMid = null;
+  let pendingNotePos = null;
+
+  const ZONE_COLORS = {
+    nef: '#2563eb',
+    transept: '#059669',
+    chevet: '#d97706',
+    autre: '#6b7280'
+  };
+
+  function genId() { return nextId++; }
+  function pxPerMeter() { return GRID_SIZE / metersPerGrid; }
+  function toMeters(px) { return px / pxPerMeter(); }
+
+  // --- GÉOMÉTRIE SUR ARCS (CIRCULAIRES ET ELLIPTIQUES) ---
+  function getArcGeom(el) {
+    if (el.cx !== undefined && el.rx !== undefined && el.ry !== undefined) {
+      return { cx: el.cx, cy: el.cy, rx: el.rx, ry: el.ry, r: (el.rx + el.ry) / 2, a1: el.a1, a2: el.a2 };
+    }
+    if (el.cx !== undefined && el.r !== undefined) {
+      return { cx: el.cx, cy: el.cy, rx: el.r, ry: el.r, r: el.r, a1: el.a1, a2: el.a2 };
+    }
+    const cx = (el.x1 + el.x2) / 2;
+    const cy = (el.y1 + el.y2) / 2;
+    const r = Math.hypot(el.x2 - el.x1, el.y2 - el.y1) / 2;
+    const a1 = Math.atan2(el.y1 - cy, el.x1 - cx);
+    const a2 = Math.atan2(el.y2 - cy, el.x2 - cx);
+    return { cx, cy, rx: r, ry: r, r, a1, a2 };
+  }
+
+  function normAngle(a) {
+    return ((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+  }
+
+  function angleBetweenCW(a, a1, a2) {
+    const span = normAngle(a2 - a1) || Math.PI * 2;
+    const rel = normAngle(a - a1);
+    return rel <= span + 0.05;
+  }
+
+  function closestPointOnWall(p, el) {
+    const vx = el.x2 - el.x1, vy = el.y2 - el.y1;
+    const l2 = vx * vx + vy * vy;
+    if (l2 < 1e-6) return { x: el.x1, y: el.y1, t: 0, dist: Math.hypot(p.x - el.x1, p.y - el.y1) };
+    let t = ((p.x - el.x1) * vx + (p.y - el.y1) * vy) / l2;
+    t = Math.max(0, Math.min(1, t));
+    const cx = el.x1 + t * vx, cy = el.y1 + t * vy;
+    return { x: cx, y: cy, t, dist: Math.hypot(p.x - cx, p.y - cy) };
+  }
+
+  function closestPointOnArc(p, el) {
+    const g = getArcGeom(el);
+    if (g.rx < 1e-3 || g.ry < 1e-3) return { x: g.cx, y: g.cy, dist: Infinity, angle: 0, geom: g };
+    const ang = Math.atan2((p.y - g.cy) / g.ry, (p.x - g.cx) / g.rx);
+    if (angleBetweenCW(ang, g.a1, g.a2)) {
+      const px = g.cx + Math.cos(ang) * g.rx;
+      const py = g.cy + Math.sin(ang) * g.ry;
+      return { x: px, y: py, dist: Math.hypot(p.x - px, p.y - py), angle: ang, geom: g };
+    }
+    const d1 = Math.hypot(p.x - el.x1, p.y - el.y1);
+    const d2 = Math.hypot(p.x - el.x2, p.y - el.y2);
+    return d1 < d2
+      ? { x: el.x1, y: el.y1, dist: d1, angle: g.a1, geom: g }
+      : { x: el.x2, y: el.y2, dist: d2, angle: g.a2, geom: g };
+  }
+
+  function findNearestArcCenter(worldPt, maxDist = 45) {
+    let best = null, bestDist = maxDist / view.scale;
+    for (const el of elements) {
+      if (el.type === 'arc') {
+        const cp = closestPointOnArc(worldPt, el);
+        if (cp.dist < bestDist && cp.geom.r > 15) {
+          bestDist = cp.dist;
+          best = {
+            cx: cp.geom.cx, cy: cp.geom.cy, rx: cp.geom.rx, ry: cp.geom.ry, r: cp.geom.r,
+            arcEl: el, onArc: { x: cp.x, y: cp.y }
+          };
+        }
+      }
+    }
+    return best;
+  }
+
+  function findBestApseCenter(worldPt) {
+    let best = null, bestScore = Infinity;
+    for (const el of elements) {
+      if (el.type === 'arc') {
+        const g = getArcGeom(el);
+        if (g.r < 18) continue;
+        const dCenter = Math.hypot(worldPt.x - g.cx, worldPt.y - g.cy);
+        const dArc = Math.abs(dCenter - g.r);
+        if (dArc < bestScore) {
+          bestScore = dArc;
+          best = { cx: g.cx, cy: g.cy, r: g.r };
+        }
+      }
+    }
+    return best;
+  }
+
+  function makeRadialVault(p1, p2, center) {
+    const cx = center.cx, cy = center.cy;
+    const rA = Math.hypot(p1.x - cx, p1.y - cy);
+    const rB = Math.hypot(p2.x - cx, p2.y - cy);
+    const a1 = Math.atan2(p1.y - cy, p1.x - cx);
+    const a2Raw = Math.atan2(p2.y - cy, p2.x - cx);
+    const da = Math.atan2(Math.sin(a2Raw - a1), Math.cos(a2Raw - a1));
+    return {
+      id: genId(), type: 'vault', mode: 'radial',
+      cx, cy, r1: Math.min(rA, rB), r2: Math.max(rA, rB),
+      a1, a2: a1 + da, zone: 'chevet'
+    };
+  }
+
+  function getRadialVaultCorners(el) {
+    const { cx, cy, r1, r2, a1, a2 } = el;
+    return [
+      { x: cx + Math.cos(a1) * r1, y: cy + Math.sin(a1) * r1 },
+      { x: cx + Math.cos(a1) * r2, y: cy + Math.sin(a1) * r2 },
+      { x: cx + Math.cos(a2) * r2, y: cy + Math.sin(a2) * r2 },
+      { x: cx + Math.cos(a2) * r1, y: cy + Math.sin(a2) * r1 }
+    ];
+  }
+
+  // Trouve un mur voisin déjà tracé sur l'abside pour garantir le parallélisme de la travée droite
+  function findNearbyWallForParallel(worldPt, maxDist = 75) {
+    let best = null, bestDist = maxDist / view.scale;
+    for (let i = elements.length - 1; i >= 0; i--) {
+      const el = elements[i];
+      if (el.type !== 'wall') continue;
+      const len = Math.hypot(el.x2 - el.x1, el.y2 - el.y1);
+      if (len < 12) continue;
+      const d1 = Math.hypot(worldPt.x - el.x1, worldPt.y - el.y1);
+      const d2 = Math.hypot(worldPt.x - el.x2, worldPt.y - el.y2);
+      const dMin = Math.min(d1, d2);
+      if (dMin > 6 / view.scale && dMin < bestDist) {
+        // Angle du mur en partant de l'extrémité la plus proche de notre point de départ
+        const ang = d1 <= d2
+          ? Math.atan2(el.y2 - el.y1, el.x2 - el.x1)
+          : Math.atan2(el.y1 - el.y2, el.x1 - el.x2);
+        bestDist = dMin;
+        best = { angle: ang, len, wall: el };
+      }
+    }
+    return best;
+  }
+
+  function distToSegment(p, v, w) {
+    const l2 = (v.x - w.x) ** 2 + (v.y - w.y) ** 2;
+    if (l2 === 0) return Math.hypot(p.x - v.x, p.y - v.y);
+    let t = ((p.x - v.x) * (w.x - v.x) + (p.y - v.y) * (w.y - v.y)) / l2;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(p.x - (v.x + t * (w.x - v.x)), p.y - (v.y + t * (w.y - v.y)));
+  }
+
+  // --- CONSTRUCTION D'UNE CHAPELLE RAYONNANTE (MURS STRICTEMENT PARALLÈLES + JONCTION COURBE) ---
+  function buildRadiatingChapel(startPt, endPt, centerInfo) {
+    const dx = endPt.x - startPt.x;
+    const dy = endPt.y - startPt.y;
+    const totalDepth = Math.hypot(dx, dy);
+    if (totalDepth < 10 / view.scale) return [];
+
+    // Axe radial central depuis le centre de l'abside
+    let ux, uy;
+    if (centerInfo) {
+      const rx = startPt.x - centerInfo.cx;
+      const ry = startPt.y - centerInfo.cy;
+      const rLen = Math.hypot(rx, ry) || 1;
+      ux = rx / rLen; uy = ry / rLen;
+    } else {
+      ux = dx / totalDepth; uy = dy / totalDepth;
+    }
+
+    // Vecteur perpendiculaire (tangentiel)
+    const tx = -uy, ty = ux;
+
+    const halfWidth = Math.max(12, Math.min(totalDepth * 0.44, centerInfo ? centerInfo.r * 0.40 : 28));
+    const straightLen = Math.max(10, totalDepth - halfWidth);
+
+    // Recul exact sur la courbe de l'abside pour que les deux murs parallèles touchent l'arc sans espace
+    let inset = 0;
+    if (centerInfo && centerInfo.r > halfWidth + 2) {
+      inset = centerInfo.r - Math.sqrt(centerInfo.r * centerInfo.r - halfWidth * halfWidth);
+    }
+
+    // Bases b1, b2 sur la courbe, extrémités e1, e2 strictement parallèles à l'axe radial (ux, uy)
+    const b1 = { x: startPt.x - tx * halfWidth - ux * inset, y: startPt.y - ty * halfWidth - uy * inset };
+    const b2 = { x: startPt.x + tx * halfWidth - ux * inset, y: startPt.y + ty * halfWidth - uy * inset };
+    const e1 = { x: startPt.x - tx * halfWidth + ux * straightLen, y: startPt.y - ty * halfWidth + uy * straightLen };
+    const e2 = { x: startPt.x + tx * halfWidth + ux * straightLen, y: startPt.y + ty * halfWidth + uy * straightLen };
+
+    const mid = { x: (e1.x + e2.x) / 2, y: (e1.y + e2.y) / 2 };
+    const outPt = { x: mid.x + ux * halfWidth, y: mid.y + uy * halfWidth };
+    const cross = (e2.x - e1.x) * (outPt.y - e1.y) - (e2.y - e1.y) * (outPt.x - e1.x);
+    const arcP1 = cross > 0 ? e2 : e1;
+    const arcP2 = cross > 0 ? e1 : e2;
+
+    return [
+      { id: genId(), type: 'wall', x1: b1.x, y1: b1.y, x2: e1.x, y2: e1.y, style: wallStyle, zone: 'chevet' },
+      { id: genId(), type: 'wall', x1: b2.x, y1: b2.y, x2: e2.x, y2: e2.y, style: wallStyle, zone: 'chevet' },
+      { id: genId(), type: 'arc',  x1: arcP1.x, y1: arcP1.y, x2: arcP2.x, y2: arcP2.y, style: wallStyle, zone: 'chevet' }
+    ];
+  }
+
+  // --- REDIMENSIONNEMENT & BARRE D'ÉCHELLE ---
+  function resize() {
+    const rect = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = rect.width * dpr;
+    canvas.height = rect.height * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (view.x === 0 && view.y === 0) {
+      view.x = rect.width / 2;
+      view.y = rect.height / 2;
+    }
+    render();
+  }
+  window.addEventListener('resize', resize);
+
+  function updateScaleHud() {
+    const ppmScreen = pxPerMeter() * view.scale;
+    const niceMeters = [0.5, 1, 2, 5, 10, 20, 50];
+    let chosen = 5;
+    for (const m of niceMeters) {
+      if (m * ppmScreen >= 45 && m * ppmScreen <= 130) { chosen = m; break; }
+    }
+    const wPx = Math.max(30, Math.min(140, chosen * ppmScreen));
+    document.getElementById('scaleHudLabel').textContent = `${chosen} m`;
+    document.getElementById('scaleHudLine').style.width = `${wPx.toFixed(0)}px`;
+  }
+
+  function screenToWorld(sx, sy) {
+    return { x: (sx - view.x) / view.scale, y: (sy - view.y) / view.scale };
+  }
+
+  // --- SAUVEGARDE LOCALE & HISTORIQUE ---
+  const STORAGE_KEY = 'plan_eglise_autosave_v1';
+  function persistLocal() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ elements, metersPerGrid }));
+    } catch (e) {}
+  }
+  function loadLocal() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      if (Array.isArray(data.elements)) {
+        elements = data.elements;
+        let maxId = 0;
+        elements.forEach(el => { if (el.id && el.id > maxId) maxId = el.id; });
+        nextId = maxId + 1;
+        history = [JSON.parse(JSON.stringify(elements))];
+        historyIndex = 0;
+      }
+      if (data.metersPerGrid > 0.1) metersPerGrid = data.metersPerGrid;
+    } catch (e) {}
+  }
+
+  function saveHistory() {
+    history = history.slice(0, historyIndex + 1);
+    history.push(JSON.parse(JSON.stringify(elements)));
+    historyIndex++;
+    persistLocal();
+  }
+  function undo() {
+    if (historyIndex > 0) {
+      historyIndex--;
+      elements = JSON.parse(JSON.stringify(history[historyIndex]));
+      selectedIds.clear();
+      persistLocal();
+      render(); updateUI();
+    }
+  }
+  function redo() {
+    if (historyIndex < history.length - 1) {
+      historyIndex++;
+      elements = JSON.parse(JSON.stringify(history[historyIndex]));
+      selectedIds.clear();
+      render(); updateUI();
+    }
+  }
+
+  // =========================================================================
+  // ÉTAPE 1 : RECONNAISSANCE DE FORMES AU DOIGT
+  // =========================================================================
+  function rdpSimplify(points, epsilon) {
+    if (points.length < 3) return points;
+    let dmax = 0, index = 0;
+    const end = points.length - 1;
+    for (let i = 1; i < end; i++) {
+      const d = distToSegment(points[i], points[0], points[end]);
+      if (d > dmax) { index = i; dmax = d; }
+    }
+    if (dmax > epsilon) {
+      const rec1 = rdpSimplify(points.slice(0, index + 1), epsilon);
+      const rec2 = rdpSimplify(points.slice(index), epsilon);
+      return rec1.slice(0, -1).concat(rec2);
+    }
+    return [points[0], points[end]];
+  }
+
+  function snapGridVal(v) {
+    return Math.round(v / (GRID_SIZE / 2)) * (GRID_SIZE / 2);
+  }
+
+  function recognizeFreehandStroke(pts) {
+    if (pts.length < 4) return;
+    let totalLen = 0;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      if (i > 0) totalLen += Math.hypot(pts[i].x - pts[i-1].x, pts[i].y - pts[i-1].y);
+      minX = Math.min(minX, pts[i].x); minY = Math.min(minY, pts[i].y);
+      maxX = Math.max(maxX, pts[i].x); maxY = Math.max(maxY, pts[i].y);
+    }
+    if (totalLen < 25 / view.scale) return;
+
+    const pStart = pts[0], pEnd = pts[pts.length - 1];
+    const chord = Math.hypot(pEnd.x - pStart.x, pEnd.y - pStart.y);
+    const w = maxX - minX, h = maxY - minY;
+    let zone = sketchZone;
+    const isClosed = chord < Math.max(35 / view.scale, totalLen * 0.25);
+
+    if (!isClosed && chord > 18 / view.scale) {
+      const ratio = totalLen / chord;
+      let maxDev = 0, midIdx = Math.floor(pts.length / 2);
+      for (let i = 1; i < pts.length - 1; i++) {
+        const d = distToSegment(pts[i], pStart, pEnd);
+        if (d > maxDev) { maxDev = d; midIdx = i; }
+      }
+      const bulgeRatio = maxDev / chord;
+      if (ratio >= 1.20 && ratio <= 2.50 && bulgeRatio >= 0.20 && bulgeRatio <= 0.88) {
+        const pMid = pts[midIdx];
+        const cross = (pEnd.x - pStart.x) * (pMid.y - pStart.y) - (pEnd.y - pStart.y) * (pMid.x - pStart.x);
+        let a1 = snapPoint(pStart), a2 = snapPoint(pEnd);
+        if (cross > 0) { const tmp = a1; a1 = a2; a2 = tmp; }
+        const detectedZone = zone === 'auto' ? 'chevet' : zone;
+        elements.push({ id: genId(), type: 'arc', x1: a1.x, y1: a1.y, x2: a2.x, y2: a2.y, style: 'solid', zone: detectedZone });
+        showToast(`Reconnu : Abside / ${labelZone(detectedZone)}`);
+        saveHistory(); return;
+      }
+    }
+
+    if (!isClosed && chord > 20 / view.scale && (totalLen / chord) < 1.15) {
+      const a1 = snapPoint(pStart), a2 = snapPoint(pEnd, a1);
+      const detectedZone = zone === 'auto' ? guessZoneFromBBox(minX, minY, maxX, maxY) : zone;
+      elements.push({ id: genId(), type: 'wall', x1: a1.x, y1: a1.y, x2: a2.x, y2: a2.y, style: 'solid', zone: detectedZone });
+      showToast(`Reconnu : Mur (${labelZone(detectedZone)})`);
+      saveHistory(); return;
+    }
+
+    const simplified = rdpSimplify(pts, 18 / view.scale);
+    if (isClosed && w > 25 / view.scale && h > 25 / view.scale && simplified.length <= 7) {
+      const x1 = snapGridVal(minX), x2 = snapGridVal(maxX);
+      const y1 = snapGridVal(minY), y2 = snapGridVal(maxY);
+      const detectedZone = zone === 'auto'
+        ? (w >= h * 1.1 ? 'nef' : (h >= w * 1.1 ? 'transept' : 'chevet'))
+        : zone;
+      [[x1,y1,x2,y1],[x2,y1,x2,y2],[x2,y2,x1,y2],[x1,y2,x1,y1]].forEach(([sx,sy,ex,ey]) => {
+        elements.push({ id: genId(), type: 'wall', x1: sx, y1: sy, x2: ex, y2: ey, style: 'solid', zone: detectedZone });
+      });
+      showToast(`Reconnu : Volume ${labelZone(detectedZone)}`);
+      saveHistory(); return;
+    }
+
+    const detectedZone = zone === 'auto' ? guessZoneFromBBox(minX, minY, maxX, maxY) : zone;
+    let prev = snapPoint(simplified[0]);
+    for (let i = 1; i < simplified.length; i++) {
+      const next = snapPoint(simplified[i], prev);
+      if (Math.hypot(next.x - prev.x, next.y - prev.y) > 8 / view.scale) {
+        elements.push({ id: genId(), type: 'wall', x1: prev.x, y1: prev.y, x2: next.x, y2: next.y, style: 'solid', zone: detectedZone });
+        prev = next;
+      }
+    }
+    showToast(`Reconnu : Contour (${labelZone(detectedZone)})`);
+    saveHistory();
+  }
+
+  function guessZoneFromBBox(minX, minY, maxX, maxY) {
+    const w = maxX - minX, h = maxY - minY;
+    if (h > w * 1.25) return 'transept';
+    if ((minX + maxX) / 2 > 80) return 'chevet';
+    return 'nef';
+  }
+  function labelZone(z) {
+    return { nef: 'Nef', transept: 'Transept', chevet: 'Chevet', autre: 'Autre' }[z] || 'Plan';
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const pill = document.getElementById('hintPill');
+    pill.textContent = msg;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(updateHint, 2400);
+  }
+
+  // =========================================================================
+  // AIMANTATION (EXTREMITÉS + PARALLÈLE + RADIAL + COURBES)
+  // =========================================================================
+  function getExistingPoints() {
+    const pts = [];
+    for (const el of elements) {
+      if (el.type === 'wall' || el.type === 'arc') {
+        pts.push({ x: el.x1, y: el.y1 }, { x: el.x2, y: el.y2 });
+      } else if (el.type === 'pier') {
+        pts.push({ x: el.x, y: el.y });
+      } else if (el.type === 'merged') {
+        el.parts.forEach(sub => sub.forEach(s => pts.push({ x: s.x1, y: s.y1 }, { x: s.x2, y: s.y2 })));
+      }
+    }
+    return pts;
+  }
+
+  function snapPoint(worldPt, anchorPt = null) {
+    const snapRadius = 18 / view.scale;
+
+    // 1. Extrémités existantes
+    let bestPt = null, bestDist = snapRadius;
+    for (const pt of getExistingPoints()) {
+      const d = Math.hypot(pt.x - worldPt.x, pt.y - worldPt.y);
+      if (d < bestDist) { bestDist = d; bestPt = pt; }
+    }
+    if (bestPt) return { x: bestPt.x, y: bestPt.y, snapped: 'point' };
+
+    // 2. Guidage PARALLÈLE prioritaire si on trace un second mur sur une abside près d'un mur existant
+    if (anchorPt && currentTool === 'wall' && activeParallelRef) {
+      const dx = worldPt.x - anchorPt.x, dy = worldPt.y - anchorPt.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 8) {
+        const curAngle = Math.atan2(dy, dx);
+        let diff = Math.abs(curAngle - activeParallelRef.angle);
+        if (diff > Math.PI) diff = 2 * Math.PI - diff;
+        if (diff < 0.32) {
+          // Égalise aussi la longueur si on s'approche de la longueur du mur voisin
+          const useDist = Math.abs(dist - activeParallelRef.len) < 14 / view.scale ? activeParallelRef.len : dist;
+          return {
+            x: anchorPt.x + Math.cos(activeParallelRef.angle) * useDist,
+            y: anchorPt.y + Math.sin(activeParallelRef.angle) * useDist,
+            snapped: 'parallel'
+          };
+        }
+      }
+    }
+
+    // 3. Guidage RADIAL si on trace le premier mur depuis un arc d'abside
+    if (anchorPt && currentTool === 'wall' && activeRadialCenter) {
+      const rx = anchorPt.x - activeRadialCenter.cx;
+      const ry = anchorPt.y - activeRadialCenter.cy;
+      const radialAngle = Math.atan2(ry, rx);
+      const dx = worldPt.x - anchorPt.x, dy = worldPt.y - anchorPt.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 8) {
+        const curAngle = Math.atan2(dy, dx);
+        let diff = Math.abs(curAngle - radialAngle);
+        if (diff > Math.PI) diff = 2 * Math.PI - diff;
+        if (diff < 0.28) {
+          return {
+            x: anchorPt.x + Math.cos(radialAngle) * dist,
+            y: anchorPt.y + Math.sin(radialAngle) * dist,
+            snapped: 'radial'
+          };
+        }
+      }
+    }
+
+    // 4. Aimantation directe sur la courbe d'un ARC ou sur un MUR
+    let bestCurvePt = null, bestCurveDist = 22 / view.scale;
+    for (const el of elements) {
+      if (el.type === 'arc') {
+        const cp = closestPointOnArc(worldPt, el);
+        if (cp.dist < bestCurveDist) {
+          bestCurveDist = cp.dist;
+          bestCurvePt = { x: cp.x, y: cp.y, snapped: 'curve' };
+        }
+      } else if (el.type === 'wall') {
+        const cp = closestPointOnWall(worldPt, el);
+        if (cp.dist < bestCurveDist) {
+          bestCurveDist = cp.dist;
+          bestCurvePt = { x: cp.x, y: cp.y, snapped: 'curve' };
+        }
+      }
+    }
+    if (bestCurvePt) return bestCurvePt;
+
+    // 5. Grille + angles
+    if (snapMode || step === 1) {
+      let x = snapGridVal(worldPt.x);
+      let y = snapGridVal(worldPt.y);
+      if (anchorPt && (currentTool === 'wall' || step === 1)) {
+        const dx = worldPt.x - anchorPt.x, dy = worldPt.y - anchorPt.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 5) {
+          const angle = Math.atan2(dy, dx);
+          const snappedAngle = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
+          if (Math.abs(angle - snappedAngle) < 0.24) {
+            const snappedDist = snapGridVal(dist);
+            x = anchorPt.x + Math.cos(snappedAngle) * snappedDist;
+            y = anchorPt.y + Math.sin(snappedAngle) * snappedDist;
+          }
+        }
+      }
+      return { x, y, snapped: 'grid' };
+    }
+
+    if (symmetryMode && Math.abs(worldPt.y) < 12 / view.scale) {
+      return { x: worldPt.x, y: 0, snapped: 'axis' };
+    }
+    return { x: worldPt.x, y: worldPt.y, snapped: null };
+  }
+
+  // =========================================================================
+  // OUTIL DÉCOUPE / ÉVIDEMENT
+  // =========================================================================
+  function cutAlongSpan(pA, pB) {
+    const tol = 22 / view.scale;
+    const newElements = [];
+    let cutCount = 0;
+
+    for (const el of elements) {
+      if (el.type === 'wall') {
+        const cA = closestPointOnWall(pA, el);
+        const cB = closestPointOnWall(pB, el);
+        if (cA.dist <= tol && cB.dist <= tol && Math.abs(cA.t - cB.t) > 0.02) {
+          const t1 = Math.min(cA.t, cB.t), t2 = Math.max(cA.t, cB.t);
+          const p1 = { x: el.x1 + t1 * (el.x2 - el.x1), y: el.y1 + t1 * (el.y2 - el.y1) };
+          const p2 = { x: el.x1 + t2 * (el.x2 - el.x1), y: el.y1 + t2 * (el.y2 - el.y1) };
+          if (t1 > 0.02) newElements.push({ ...el, id: genId(), x2: p1.x, y2: p1.y });
+          if (t2 < 0.98) newElements.push({ ...el, id: genId(), x1: p2.x, y1: p2.y });
+          cutCount++; continue;
+        }
+      } else if (el.type === 'arc') {
+        const cA = closestPointOnArc(pA, el);
+        const cB = closestPointOnArc(pB, el);
+        if (cA.dist <= tol && cB.dist <= tol) {
+          const g = getArcGeom(el);
+          const span = normAngle(g.a2 - g.a1) || Math.PI * 2;
+          let rA = normAngle(cA.angle - g.a1), rB = normAngle(cB.angle - g.a1);
+          if (rA <= span + 0.1 && rB <= span + 0.1 && Math.abs(rA - rB) > 0.04) {
+            const r1 = Math.min(rA, rB), r2 = Math.max(rA, rB);
+            const ang1 = g.a1 + r1, ang2 = g.a1 + r2;
+            if (r1 > 0.04) {
+              newElements.push({
+                ...el, id: genId(), cx: g.cx, cy: g.cy, rx: g.rx, ry: g.ry, a1: g.a1, a2: ang1,
+                x1: el.x1, y1: el.y1, x2: g.cx + Math.cos(ang1) * g.rx, y2: g.cy + Math.sin(ang1) * g.ry
+              });
+            }
+            if (span - r2 > 0.04) {
+              newElements.push({
+                ...el, id: genId(), cx: g.cx, cy: g.cy, rx: g.rx, ry: g.ry, a1: ang2, a2: g.a2,
+                x1: g.cx + Math.cos(ang2) * g.rx, y1: g.cy + Math.sin(ang2) * g.ry, x2: el.x2, y2: el.y2
+              });
+            }
+            cutCount++; continue;
+          }
+        }
+      }
+      newElements.push(el);
+    }
+
+    if (cutCount > 0) {
+      elements = newElements;
+      saveHistory();
+      showToast(`Ouverture évidée (${cutCount})`);
+      return true;
+    }
+    showToast("Glisse le long du mur ou de l'arc à évider");
+    return false;
+  }
+
+  // =========================================================================
+  // ÉTAPE 2 : BOÎTE ENGLOBANTE EXACTE DES ARCS + ÉCHELLE COHÉRENTE
+  // =========================================================================
+  function trackArcExact(el, track) {
+    const g = getArcGeom(el);
+    track(el.x1, el.y1);
+    track(el.x2, el.y2);
+    const cardinals = [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2];
+    for (const ang of cardinals) {
+      if (angleBetweenCW(ang, g.a1, g.a2)) {
+        track(g.cx + Math.cos(ang) * g.rx, g.cy + Math.sin(ang) * g.ry);
+      }
+    }
+  }
+
+  function computeBBox(list) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    const track = (x, y) => {
+      minX = Math.min(minX, x); minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+    };
+    list.forEach(el => {
+      if (el.type === 'wall' || (el.type === 'vault' && el.mode !== 'radial')) { track(el.x1, el.y1); track(el.x2, el.y2); }
+      else if (el.type === 'vault' && el.mode === 'radial') { getRadialVaultCorners(el).forEach(c => track(c.x, c.y)); }
+      else if (el.type === 'arc') { trackArcExact(el, track); }
+      else if (el.type === 'pier' || el.type === 'note') { track(el.x, el.y); }
+      else if (el.type === 'merged') {
+        el.parts.forEach(sub => sub.forEach(s => {
+          if (s.kind === 'arc') trackArcExact(s, track);
+          else { track(s.x1, s.y1); track(s.x2, s.y2); }
+        }));
+      }
+    });
+    if (!isFinite(minX)) return null;
+    return { minX, minY, maxX, maxY, w: Math.max(1, maxX - minX), h: Math.max(1, maxY - minY) };
+  }
+
+  function translateElement(el, dx, dy) {
+    if (el.type === 'vault' && el.mode === 'radial') {
+      el.cx += dx; el.cy += dy;
+    } else if (el.type === 'wall' || el.type === 'vault') {
+      el.x1 += dx; el.y1 += dy; el.x2 += dx; el.y2 += dy;
+    } else if (el.type === 'arc') {
+      el.x1 += dx; el.y1 += dy; el.x2 += dx; el.y2 += dy;
+      if (el.cx !== undefined) { el.cx += dx; el.cy += dy; }
+    } else if (el.type === 'pier' || el.type === 'note') {
+      el.x += dx; el.y += dy;
+    } else if (el.type === 'merged') {
+      el.parts.forEach(sub => sub.forEach(s => {
+        s.x1 += dx; s.y1 += dy; s.x2 += dx; s.y2 += dy;
+        if (s.cx !== undefined) { s.cx += dx; s.cy += dy; }
+      }));
+    }
+  }
+
+  function getEndpointsOfZone(list, zone) {
+    const pts = [];
+    list.filter(e => e.zone === zone).forEach(el => {
+      if (el.type === 'wall' || el.type === 'arc') {
+        pts.push({ x: el.x1, y: el.y1 }, { x: el.x2, y: el.y2 });
+      }
+    });
+    return pts;
+  }
+
+  function isNearAny(x, y, pts, eps = 10) {
+    return pts.some(p => Math.hypot(p.x - x, p.y - y) <= eps);
+  }
+
+  function openScaleDrawer() {
+    scaleOpen = true;
+    scaleSnapshot = JSON.parse(JSON.stringify(elements));
+    document.getElementById('inGridMeters').value = metersPerGrid;
+    initScaleBase();
+    document.getElementById('scaleDrawer').classList.add('open');
+    render();
+  }
+
+  function initScaleBase() {
+    const list = scaleSnapshot.filter(el => scaleTarget === 'all' || el.zone === scaleTarget);
+    scaleBaseBBox = computeBBox(list);
+    document.getElementById('slUniform').value = 100;
+    document.getElementById('slX').value = 100;
+    document.getElementById('slY').value = 100;
+    document.getElementById('valUniform').textContent = '100%';
+    if (scaleBaseBBox) {
+      document.getElementById('inMetersX').value = toMeters(scaleBaseBBox.w).toFixed(1);
+      document.getElementById('inMetersY').value = toMeters(scaleBaseBBox.h).toFixed(1);
+    } else {
+      document.getElementById('inMetersX').value = '';
+      document.getElementById('inMetersY').value = '';
+    }
+  }
+
+  function closeScaleDrawer(commit = false) {
+    if (!commit && scaleSnapshot) elements = JSON.parse(JSON.stringify(scaleSnapshot));
+    else if (commit) saveHistory();
+    scaleOpen = false; scaleSnapshot = null;
+    document.getElementById('scaleDrawer').classList.remove('open');
+    if (currentTool === 'scale') currentTool = 'wall';
+    updateUI(); render();
+  }
+
+  function applyLiveScale(fromMetersInput = false) {
+    if (!scaleSnapshot || !scaleBaseBBox) return;
+
+    let sx, sy;
+    if (fromMetersInput) {
+      const targetMx = parseFloat(document.getElementById('inMetersX').value);
+      const targetMy = parseFloat(document.getElementById('inMetersY').value);
+      const baseMx = toMeters(scaleBaseBBox.w);
+      const baseMy = toMeters(scaleBaseBBox.h);
+      sx = (targetMx > 0 && baseMx > 0) ? (targetMx / baseMx) : 1;
+      sy = (targetMy > 0 && baseMy > 0) ? (targetMy / baseMy) : 1;
+      document.getElementById('slUniform').value = 100;
+      document.getElementById('valUniform').textContent = '100%';
+      document.getElementById('slX').value = Math.max(40, Math.min(200, Math.round(sx * 100)));
+      document.getElementById('slY').value = Math.max(40, Math.min(200, Math.round(sy * 100)));
+    } else {
+      const u = Number(document.getElementById('slUniform').value) / 100;
+      sx = (Number(document.getElementById('slX').value) / 100) * u;
+      sy = (Number(document.getElementById('slY').value) / 100) * u;
+      document.getElementById('valUniform').textContent = Math.round(u * 100) + '%';
+      document.getElementById('inMetersX').value = toMeters(scaleBaseBBox.w * sx).toFixed(1);
+      document.getElementById('inMetersY').value = toMeters(scaleBaseBBox.h * sy).toFixed(1);
+    }
+
+    const cloned = JSON.parse(JSON.stringify(scaleSnapshot));
+    const targeted = cloned.filter(el => scaleTarget === 'all' || el.zone === scaleTarget);
+    if (!targeted.length) { elements = cloned; render(); return; }
+
+    let ax = (scaleBaseBBox.minX + scaleBaseBBox.maxX) / 2;
+    let ay = (scaleBaseBBox.minY + scaleBaseBBox.maxY) / 2;
+    if (scaleTarget === 'nef') ax = scaleBaseBBox.maxX;
+    else if (scaleTarget === 'chevet') ax = scaleBaseBBox.minX;
+
+    const tx = x => ax + (x - ax) * sx;
+    const ty = y => ay + (y - ay) * sy;
+
+    const neighborPts = scaleTarget === 'all' ? [] : [
+      ...getEndpointsOfZone(scaleSnapshot, scaleTarget === 'nef' ? '' : 'nef'),
+      ...getEndpointsOfZone(scaleSnapshot, scaleTarget === 'transept' ? '' : 'transept'),
+      ...getEndpointsOfZone(scaleSnapshot, scaleTarget === 'chevet' ? '' : 'chevet')
+    ];
+    const targetOriginalPts = scaleTarget === 'all' ? [] : getEndpointsOfZone(scaleSnapshot, scaleTarget);
+
+    // 1. Transformation exacte de la zone ciblée (y compris arcs elliptiques rx, ry)
+    targeted.forEach(el => {
+      if (el.type === 'wall') {
+        const pin1Y = (scaleTarget === 'transept') && isNearAny(el.x1, el.y1, neighborPts, 10);
+        const pin2Y = (scaleTarget === 'transept') && isNearAny(el.x2, el.y2, neighborPts, 10);
+        el.x1 = tx(el.x1); el.y1 = pin1Y ? el.y1 : ty(el.y1);
+        el.x2 = tx(el.x2); el.y2 = pin2Y ? el.y2 : ty(el.y2);
+      } else if (el.type === 'vault') {
+        if (el.mode === 'radial') {
+          el.cx = tx(el.cx); el.cy = ty(el.cy);
+          const avgS = (sx + sy) / 2;
+          el.r1 *= avgS; el.r2 *= avgS;
+        } else {
+          el.x1 = tx(el.x1); el.y1 = ty(el.y1); el.x2 = tx(el.x2); el.y2 = ty(el.y2);
+        }
+      } else if (el.type === 'arc') {
+        const g = getArcGeom(el);
+        el.x1 = tx(el.x1); el.y1 = ty(el.y1);
+        el.x2 = tx(el.x2); el.y2 = ty(el.y2);
+        el.cx = tx(g.cx); el.cy = ty(g.cy);
+        el.rx = g.rx * sx; el.ry = g.ry * sy;
+        el.a1 = g.a1; el.a2 = g.a2;
+      } else if (el.type === 'pier') {
+        el.x = tx(el.x); el.y = ty(el.y);
+        if (scaleTarget === 'all') el.size = Math.max(3, Math.min(28, (el.size || 7) * ((sx + sy) / 2)));
+      } else if (el.type === 'note') {
+        el.x = tx(el.x); el.y = ty(el.y);
+      } else if (el.type === 'merged') {
+        el.parts.forEach(sub => sub.forEach(s => {
+          if (s.kind === 'arc') {
+            const g = getArcGeom(s);
+            s.x1 = tx(s.x1); s.y1 = ty(s.y1); s.x2 = tx(s.x2); s.y2 = ty(s.y2);
+            s.cx = tx(g.cx); s.cy = ty(g.cy); s.rx = g.rx * sx; s.ry = g.ry * sy;
+            s.a1 = g.a1; s.a2 = g.a2;
+          } else {
+            s.x1 = tx(s.x1); s.y1 = ty(s.y1); s.x2 = tx(s.x2); s.y2 = ty(s.y2);
+          }
+        }));
+      }
+    });
+
+    // 2. Cohérence des voisins (calculée sur la jonction réelle, même si le transept a des absidioles)
+    if (scaleTarget === 'transept') {
+      const nefBBox = computeBBox(scaleSnapshot.filter(e => e.zone === 'nef'));
+      const chevetBBox = computeBBox(scaleSnapshot.filter(e => e.zone === 'chevet'));
+      const jxNef = nefBBox ? nefBBox.maxX : scaleBaseBBox.minX;
+      const jxChevet = chevetBBox ? chevetBBox.minX : scaleBaseBBox.maxX;
+      const deltaWest = tx(jxNef) - jxNef;
+      const deltaEast = tx(jxChevet) - jxChevet;
+      cloned.forEach(el => {
+        if (el.zone === 'nef') translateElement(el, deltaWest, 0);
+        else if (el.zone === 'chevet') translateElement(el, deltaEast, 0);
+      });
+    }
+    if (scaleTarget === 'nef' || scaleTarget === 'chevet') {
+      cloned.forEach(el => {
+        if (el.zone !== scaleTarget && el.type === 'wall') {
+          if (isNearAny(el.x1, el.y1, targetOriginalPts, 10)) el.y1 = ty(el.y1);
+          if (isNearAny(el.x2, el.y2, targetOriginalPts, 10)) el.y2 = ty(el.y2);
+        }
+      });
+    }
+
+    elements = cloned;
+    render();
+  }
+
+  // =========================================================================
+  // ÉTAPE 3 : FUSION DE SEGMENTS
+  // =========================================================================
+  function hitTestElement(worldPt, allowedTypes = null) {
+    const tol = 18 / view.scale;
+    for (let i = elements.length - 1; i >= 0; i--) {
+      const el = elements[i];
+      if (allowedTypes && !allowedTypes.includes(el.type)) continue;
+      if (isHit(el, worldPt, tol)) return el;
+    }
+    return null;
+  }
+
+  function isHit(el, p, tol) {
+    if (el.type === 'wall') return closestPointOnWall(p, el).dist <= tol;
+    if (el.type === 'arc') return closestPointOnArc(p, el).dist <= tol;
+    if (el.type === 'merged') {
+      return el.parts.some(sub => sub.some(s => {
+        if (s.kind === 'line') return distToSegment(p, { x: s.x1, y: s.y1 }, { x: s.x2, y: s.y2 }) <= tol;
+        return closestPointOnArc(p, s).dist <= tol;
+      }));
+    }
+    if (el.type === 'vault') {
+      if (el.mode === 'radial') {
+        const r = Math.hypot(p.x - el.cx, p.y - el.cy);
+        if (r < el.r1 - tol || r > el.r2 + tol) return false;
+        const ang = Math.atan2(p.y - el.cy, p.x - el.cx);
+        const da = el.a2 - el.a1;
+        const aStart = da >= 0 ? el.a1 : el.a2;
+        const aEnd = da >= 0 ? el.a2 : el.a1;
+        return angleBetweenCW(ang, aStart, aEnd);
+      }
+      const minX = Math.min(el.x1, el.x2), maxX = Math.max(el.x1, el.x2);
+      const minY = Math.min(el.y1, el.y2), maxY = Math.max(el.y1, el.y2);
+      return p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY;
+    }
+    if (el.type === 'pier') return Math.hypot(p.x - el.x, p.y - el.y) <= Math.max(tol, (el.size || 7) + 4);
+    if (el.type === 'note') return Math.hypot(p.x - el.x, p.y - el.y) <= tol;
+    return false;
+  }
+
+  function mergeSelectedSegments() {
+    const picked = elements.filter(el => selectedIds.has(el.id) && (el.type === 'wall' || el.type === 'arc' || el.type === 'merged'));
+    if (picked.length < 2) { showToast("Sélectionne au moins 2 segments à fusionner"); return; }
+
+    const rawOriginals = [], segs = [];
+    picked.forEach(el => {
+      if (el.type === 'merged') {
+        el.originalElements.forEach(o => rawOriginals.push(o));
+        el.parts.forEach(sub => sub.forEach(s => segs.push({ ...s })));
+      } else if (el.type === 'arc') {
+        const g = getArcGeom(el);
+        rawOriginals.push(el);
+        segs.push({ kind: 'arc', x1: el.x1, y1: el.y1, x2: el.x2, y2: el.y2, cx: g.cx, cy: g.cy, rx: g.rx, ry: g.ry, a1: g.a1, a2: g.a2, sweep: 1 });
+      } else {
+        rawOriginals.push(el);
+        segs.push({ kind: 'line', x1: el.x1, y1: el.y1, x2: el.x2, y2: el.y2, sweep: 1 });
+      }
+    });
+
+    const eps = 12;
+    const used = new Array(segs.length).fill(false);
+    const parts = [];
+    const samePt = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by) <= eps;
+
+    for (let i = 0; i < segs.length; i++) {
+      if (used[i]) continue;
+      used[i] = true;
+      const chain = [{ ...segs[i] }];
+
+      let extended = true;
+      while (extended) {
+        extended = false;
+        const tail = chain[chain.length - 1];
+        for (let j = 0; j < segs.length; j++) {
+          if (used[j]) continue;
+          const s = segs[j];
+          if (samePt(tail.x2, tail.y2, s.x1, s.y1)) {
+            used[j] = true; chain.push({ ...s, x1: tail.x2, y1: tail.y2 }); extended = true; break;
+          } else if (samePt(tail.x2, tail.y2, s.x2, s.y2)) {
+            used[j] = true;
+            chain.push({ ...s, x1: tail.x2, y1: tail.y2, x2: s.x1, y2: s.y1, a1: s.a2, a2: s.a1, sweep: s.sweep === 1 ? 0 : 1 });
+            extended = true; break;
+          }
+        }
+      }
+
+      extended = true;
+      while (extended) {
+        extended = false;
+        const head = chain[0];
+        for (let j = 0; j < segs.length; j++) {
+          if (used[j]) continue;
+          const s = segs[j];
+          if (samePt(head.x1, head.y1, s.x2, s.y2)) {
+            used[j] = true; chain.unshift({ ...s, x2: head.x1, y2: head.y1 }); extended = true; break;
+          } else if (samePt(head.x1, head.y1, s.x1, s.y1)) {
+            used[j] = true;
+            chain.unshift({ ...s, x1: s.x2, y1: s.y2, x2: head.x1, y2: head.y1, a1: s.a2, a2: s.a1, sweep: s.sweep === 1 ? 0 : 1 });
+            extended = true; break;
+          }
+        }
+      }
+
+      const simplifiedChain = [];
+      for (const s of chain) {
+        const prev = simplifiedChain[simplifiedChain.length - 1];
+        if (prev && prev.kind === 'line' && s.kind === 'line') {
+          const a1 = Math.atan2(prev.y2 - prev.y1, prev.x2 - prev.x1);
+          const a2 = Math.atan2(s.y2 - s.y1, s.x2 - s.x1);
+          let diff = Math.abs(a1 - a2);
+          if (diff > Math.PI) diff = 2 * Math.PI - diff;
+          if (diff < 0.08) { prev.x2 = s.x2; prev.y2 = s.y2; continue; }
+        }
+        simplifiedChain.push(s);
+      }
+      parts.push(simplifiedChain);
+    }
+
+    const mergedEl = {
+      id: genId(), type: 'merged', style: picked[0].style || 'solid',
+      zone: picked[0].zone || 'autre', parts, originalElements: rawOriginals
+    };
+    const pickedSet = new Set(picked.map(p => p.id));
+    elements = elements.filter(el => !pickedSet.has(el.id));
+    elements.push(mergedEl);
+
+    selectedIds.clear(); selectedIds.add(mergedEl.id);
+    saveHistory(); render(); updateUI();
+    showToast(`Fusion réussie (${picked.length} éléments → 1 tracé SVG)`);
+  }
+
+  function unmergeSelected() {
+    const toUnmerge = elements.filter(el => selectedIds.has(el.id) && el.type === 'merged');
+    if (!toUnmerge.length) return;
+    const removeSet = new Set(toUnmerge.map(e => e.id));
+    const restored = [];
+    toUnmerge.forEach(m => m.originalElements.forEach(o => restored.push({ ...o, id: genId() })));
+    elements = elements.filter(el => !removeSet.has(el.id)).concat(restored);
+    selectedIds.clear(); saveHistory(); render(); updateUI();
+    showToast("Tracé dissocié en segments individuels");
+  }
+
+  // --- AJOUT D'ÉLÉMENTS ---
+  function mirrorArc(el) {
+    const m = { ...el, id: genId(), x1: el.x2, y1: -el.y2, x2: el.x1, y2: -el.y1 };
+    if (el.cx !== undefined) {
+      m.cx = el.cx; m.cy = -el.cy;
+      m.rx = el.rx; m.ry = el.ry;
+      m.a1 = -el.a2; m.a2 = -el.a1;
+    }
+    return m;
+  }
+
+  function addElementWithSymmetry(el) {
+    elements.push(el);
+    if (!symmetryMode || el.type === 'note') return;
+    if (el.type === 'wall') {
+      if (Math.abs(el.y1) < 1 && Math.abs(el.y2) < 1) return;
+      elements.push({ ...el, id: genId(), y1: -el.y1, y2: -el.y2 });
+    } else if (el.type === 'arc') {
+      const m = mirrorArc(el);
+      const same = Math.hypot(el.x1 - m.x1, el.y1 - m.y1) < 2 && Math.hypot(el.x2 - m.x2, el.y2 - m.y2) < 2;
+      if (!same) elements.push(m);
+    } else if (el.type === 'vault') {
+      if (el.mode === 'radial') {
+        const sameAxis = Math.abs(el.cy) < 2 && Math.abs(el.a1 + el.a2) < 0.08;
+        if (!sameAxis) elements.push({ ...el, id: genId(), cy: -el.cy, a1: -el.a1, a2: -el.a2 });
+      } else if (Math.abs(el.y1 + el.y2) >= 2) {
+        elements.push({ ...el, id: genId(), y1: -el.y1, y2: -el.y2 });
+      }
+    } else if (el.type === 'pier') {
+      if (Math.abs(el.y) >= 2) elements.push({ ...el, id: genId(), y: -el.y });
+    }
+  }
+
+  function eraseAt(worldPt) {
+    const hit = hitTestElement(worldPt);
+    if (hit) { elements = elements.filter(e => e.id !== hit.id); render(); return true; }
+    return false;
+  }
+
+  // =========================================================================
+  // INTERACTIONS TACTILES
+  // =========================================================================
+  canvas.addEventListener('pointerdown', e => {
+    canvas.setPointerCapture(e.pointerId);
+    const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+    pointers.set(e.pointerId, { x: sx, y: sy });
+
+    if (pointers.size === 2) {
+      isDrawing = false; isPinching = true; rawStroke = [];
+      activeRadialCenter = null; activeParallelRef = null;
+      const pts = Array.from(pointers.values());
+      lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      lastPinchMid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+      render(); return;
+    }
+
+    const wPt = screenToWorld(sx, sy);
+
+    if (step === 1) { isDrawing = true; rawStroke = [wPt]; render(); return; }
+
+    if (step === 3) {
+      const hit = hitTestElement(wPt, ['wall', 'arc', 'merged']);
+      if (hit) {
+        if (selectedIds.has(hit.id)) selectedIds.delete(hit.id);
+        else selectedIds.add(hit.id);
+        render(); updateUI();
+      }
+      return;
+    }
+
+    if (scaleOpen) {
+      if (scaleTarget !== 'all') {
+        const hit = hitTestElement(wPt);
+        if (hit) {
+          hit.zone = scaleTarget;
+          if (scaleSnapshot) {
+            const snapEl = scaleSnapshot.find(s => s.id === hit.id);
+            if (snapEl) snapEl.zone = scaleTarget;
+          }
+          initScaleBase();
+          showToast(`Assigné à : ${labelZone(scaleTarget)}`);
+          render();
+        }
+      }
+      return;
+    }
+
+    if (currentTool === 'eraser') { isDrawing = true; if (eraseAt(wPt)) saveHistory(); return; }
+    if (currentTool === 'pier') {
+      // Si on touche une pile existante, on lui applique le style et la taille actuels (pratique pour redimensionner)
+      const hitPier = hitTestElement(wPt, ['pier']);
+      if (hitPier) {
+        hitPier.size = pierSize;
+        hitPier.style = pierStyle;
+        if (symmetryMode && Math.abs(hitPier.y) >= 2) {
+          const mirrorPier = elements.find(e => e.type === 'pier' && Math.hypot(e.x - hitPier.x, e.y + hitPier.y) < 4);
+          if (mirrorPier) { mirrorPier.size = pierSize; mirrorPier.style = pierStyle; }
+        }
+        saveHistory(); render();
+        showToast(`Pile mise à jour (${toMeters(pierSize * 2).toFixed(1)} m)`);
+        return;
+      }
+      const sPt = snapPoint(wPt);
+      addElementWithSymmetry({ id: genId(), type: 'pier', x: sPt.x, y: sPt.y, style: pierStyle, size: pierSize, zone: 'autre' });
+      saveHistory(); render(); return;
+    }
+    if (currentTool === 'note') { pendingNotePos = wPt; openNoteModal(); return; }
+
+    isDrawing = true;
+    activeRadialCenter = (currentTool === 'vault' && vaultMode === 'radial')
+      ? findBestApseCenter(wPt)
+      : findNearestArcCenter(wPt, 36);
+    activeParallelRef = (currentTool === 'wall' && activeRadialCenter) ? findNearbyWallForParallel(wPt, 80) : null;
+
+    const sPt = (currentTool === 'arc' && arcMode === 'chapel' && activeRadialCenter)
+      ? { x: activeRadialCenter.onArc.x, y: activeRadialCenter.onArc.y, snapped: 'radial' }
+      : snapPoint(wPt);
+
+    startWorld = { x: sPt.x, y: sPt.y };
+    currentWorld = { x: sPt.x, y: sPt.y };
+    snappedIndicator = sPt.snapped ? sPt : null;
+    render();
+  });
+
+  canvas.addEventListener('pointermove', e => {
+    if (!pointers.has(e.pointerId)) return;
+    const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+    pointers.set(e.pointerId, { x: sx, y: sy });
+
+    if (isPinching && pointers.size === 2) {
+      const pts = Array.from(pointers.values());
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+      const newScale = Math.max(0.25, Math.min(4, view.scale * (dist / (lastPinchDist || 1))));
+      const f = newScale / view.scale;
+      view.x = mid.x - (lastPinchMid.x - view.x) * f;
+      view.y = mid.y - (lastPinchMid.y - view.y) * f;
+      view.scale = newScale;
+      lastPinchDist = dist; lastPinchMid = mid;
+      render(); return;
+    }
+
+    if (!isDrawing || pointers.size !== 1) return;
+    const wPt = screenToWorld(sx, sy);
+
+    if (step === 1) {
+      const last = rawStroke[rawStroke.length - 1];
+      if (!last || Math.hypot(wPt.x - last.x, wPt.y - last.y) > 4 / view.scale) {
+        rawStroke.push(wPt); render();
+      }
+      return;
+    }
+
+    if (step === 2) {
+      if (currentTool === 'eraser') { eraseAt(wPt); return; }
+      if (currentTool === 'arc' && arcMode === 'chapel') {
+        currentWorld = wPt; snappedIndicator = null; render(); return;
+      }
+      const sPt = snapPoint(wPt, startWorld);
+      currentWorld = { x: sPt.x, y: sPt.y };
+      snappedIndicator = sPt.snapped ? sPt : null;
+      render();
+    }
+  });
+
+  function endPointer(e) {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) isPinching = false;
+
+    if (isDrawing && pointers.size === 0) {
+      isDrawing = false;
+      snappedIndicator = null;
+
+      if (step === 1) {
+        if (rawStroke.length >= 4) recognizeFreehandStroke(rawStroke);
+        rawStroke = []; render(); return;
+      }
+
+      if (step === 2) {
+        if (currentTool === 'eraser') { saveHistory(); render(); return; }
+        if (startWorld && currentWorld) {
+          const dist = Math.hypot(currentWorld.x - startWorld.x, currentWorld.y - startWorld.y);
+          if (dist > 8 / view.scale) {
+            if (currentTool === 'cut') {
+              cutAlongSpan(startWorld, currentWorld);
+            } else if (currentTool === 'arc' && arcMode === 'chapel') {
+              const parts = buildRadiatingChapel(startWorld, currentWorld, activeRadialCenter);
+              parts.forEach(p => addElementWithSymmetry(p));
+              if (parts.length) {
+                saveHistory();
+                showToast("Chapelle rayonnante (travée parallèle) tracée");
+              }
+            } else if (currentTool === 'vault' && vaultMode === 'radial') {
+              const center = activeRadialCenter || { cx: 0, cy: 0 };
+              const rv = makeRadialVault(startWorld, currentWorld, center);
+              addElementWithSymmetry(rv);
+              saveHistory();
+              showToast("Voûte tournante (déambulatoire) ajoutée");
+            } else {
+              const z = guessZoneFromBBox(
+                Math.min(startWorld.x, currentWorld.x), Math.min(startWorld.y, currentWorld.y),
+                Math.max(startWorld.x, currentWorld.x), Math.max(startWorld.y, currentWorld.y)
+              );
+              addElementWithSymmetry({
+                id: genId(), type: currentTool,
+                x1: startWorld.x, y1: startWorld.y, x2: currentWorld.x, y2: currentWorld.y,
+                style: wallStyle, zone: z
+              });
+              saveHistory();
+            }
+          }
+        }
+        startWorld = null; currentWorld = null; activeRadialCenter = null; activeParallelRef = null; render();
+      }
+    }
+  }
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+    const newScale = Math.max(0.25, Math.min(4, view.scale * (e.deltaY < 0 ? 1.12 : 0.89)));
+    const ratio = newScale / view.scale;
+    view.x = sx - (sx - view.x) * ratio;
+    view.y = sy - (sy - view.y) * ratio;
+    view.scale = newScale;
+    render();
+  }, { passive: false });
+
+  // =========================================================================
+  // RENDU GRAPHIQUE
+  // =========================================================================
+  function getStrokeColor(el, isPreview) {
+    if (isPreview) return currentTool === 'cut' ? '#ea580c' : '#1d4ed8';
+    if (step === 3 && selectedIds.has(el.id)) return '#1d4ed8';
+    if (step === 3 && el.type === 'merged') return '#7c3aed';
+    if (step === 1 || scaleOpen) return ZONE_COLORS[el.zone] || '#1a1a1a';
+    return '#1a1a1a';
+  }
+
+  function drawElement(el, isPreview = false) {
+    ctx.save();
+    if (isPreview) ctx.globalAlpha = 0.65;
+    const isSelected = step === 3 && selectedIds.has(el.id);
+    const color = getStrokeColor(el, isPreview);
+    if (isSelected) { ctx.shadowColor = 'rgba(29, 78, 216, 0.45)'; ctx.shadowBlur = 10; }
+
+    if (el.type === 'wall') {
+      ctx.beginPath();
+      ctx.moveTo(el.x1, el.y1); ctx.lineTo(el.x2, el.y2);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = el.style === 'dashed' ? 4 : (isSelected ? 9 : 7);
+      ctx.lineCap = 'round';
+      if (el.style === 'dashed') ctx.setLineDash([8, 8]);
+      ctx.stroke();
+    }
+    else if (el.type === 'arc') {
+      const g = getArcGeom(el);
+      ctx.beginPath();
+      ctx.ellipse(g.cx, g.cy, Math.max(0.5, g.rx), Math.max(0.5, g.ry), 0, g.a1, g.a2, false);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = el.style === 'dashed' ? 4 : (isSelected ? 9 : 7);
+      ctx.lineCap = 'round';
+      if (el.style === 'dashed') ctx.setLineDash([8, 8]);
+      ctx.stroke();
+    }
+    else if (el.type === 'merged') {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = el.style === 'dashed' ? 4 : (isSelected ? 9 : 7);
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      if (el.style === 'dashed') ctx.setLineDash([8, 8]);
+      el.parts.forEach(sub => {
+        if (!sub.length) return;
+        ctx.beginPath();
+        ctx.moveTo(sub[0].x1, sub[0].y1);
+        sub.forEach(s => {
+          if (s.kind === 'line') ctx.lineTo(s.x2, s.y2);
+          else {
+            const g = getArcGeom(s);
+            ctx.ellipse(g.cx, g.cy, Math.max(0.5, g.rx), Math.max(0.5, g.ry), 0, g.a1, g.a2, s.sweep === 0);
+          }
+        });
+        ctx.stroke();
+      });
+    }
+    else if (el.type === 'vault') {
+      ctx.strokeStyle = isPreview ? '#1d4ed8' : '#52525b';
+      ctx.lineWidth = 1.6; ctx.setLineDash([5, 5]);
+      if (el.mode === 'radial') {
+        const [p1, p2, p3, p4] = getRadialVaultCorners(el);
+        const ccw = el.a2 < el.a1;
+        ctx.beginPath();
+        // Arcs concentriques (formerets / grandes arcades)
+        if (el.r1 > 1) { ctx.moveTo(p1.x, p1.y); ctx.arc(el.cx, el.cy, el.r1, el.a1, el.a2, ccw); }
+        ctx.moveTo(p2.x, p2.y); ctx.arc(el.cx, el.cy, el.r2, el.a1, el.a2, ccw);
+        // Doubleaux radiaux
+        ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y);
+        ctx.moveTo(p4.x, p4.y); ctx.lineTo(p3.x, p3.y);
+        // Ogives / arêtes en croix
+        ctx.moveTo(p1.x, p1.y); ctx.lineTo(p3.x, p3.y);
+        ctx.moveTo(p2.x, p2.y); ctx.lineTo(p4.x, p4.y);
+        ctx.stroke();
+      } else {
+        ctx.strokeRect(el.x1, el.y1, el.x2 - el.x1, el.y2 - el.y1);
+        ctx.beginPath();
+        ctx.moveTo(el.x1, el.y1); ctx.lineTo(el.x2, el.y2);
+        ctx.moveTo(el.x2, el.y1); ctx.lineTo(el.x1, el.y2);
+        ctx.stroke();
+      }
+    }
+    else if (el.type === 'pier') {
+      const s = el.size || 7;
+      ctx.fillStyle = (scaleOpen && el.zone) ? (ZONE_COLORS[el.zone] || '#1a1a1a') : '#1a1a1a';
+      if (el.style === 'round') {
+        ctx.beginPath(); ctx.arc(el.x, el.y, s, 0, Math.PI * 2); ctx.fill();
+      } else if (el.style === 'square') {
+        const hs = s * 0.88;
+        ctx.fillRect(el.x - hs, el.y - hs, hs * 2, hs * 2);
+      } else {
+        const armL = s * 1.3;
+        const armW = s * 0.5;
+        ctx.fillRect(el.x - armL, el.y - armW, armL * 2, armW * 2);
+        ctx.fillRect(el.x - armW, el.y - armL, armW * 2, armL * 2);
+      }
+    }
+    else if (el.type === 'note') {
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath(); ctx.arc(el.x, el.y, 11 / view.scale, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = `bold ${11 / view.scale}px sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(el.num, el.x, el.y);
+      if (el.text) {
+        ctx.fillStyle = '#991b1b';
+        ctx.font = `${12 / view.scale}px sans-serif`;
+        ctx.textAlign = 'left';
+        ctx.fillText(el.text, el.x + 15 / view.scale, el.y);
+      }
+    }
+    ctx.restore();
+  }
+
+  function render() {
+    updateScaleHud();
+    const rect = canvas.getBoundingClientRect();
+    ctx.clearRect(0, 0, rect.width, rect.height);
+    ctx.save();
+    ctx.translate(view.x, view.y);
+    ctx.scale(view.scale, view.scale);
+
+    if (snapMode || step === 1) {
+      const tl = screenToWorld(0, 0), br = screenToWorld(rect.width, rect.height);
+      const sx = Math.floor(tl.x / GRID_SIZE) * GRID_SIZE;
+      const sy = Math.floor(tl.y / GRID_SIZE) * GRID_SIZE;
+      ctx.strokeStyle = '#e7e2d7'; ctx.lineWidth = 1 / view.scale;
+      ctx.beginPath();
+      for (let x = sx; x < br.x; x += GRID_SIZE) { ctx.moveTo(x, tl.y); ctx.lineTo(x, br.y); }
+      for (let y = sy; y < br.y; y += GRID_SIZE) { ctx.moveTo(tl.x, y); ctx.lineTo(br.x, y); }
+      ctx.stroke();
+    }
+
+    if ((step === 2 && symmetryMode) || step === 1) {
+      const left = screenToWorld(0, 0).x, right = screenToWorld(rect.width, 0).x;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(29, 78, 216, 0.28)'; ctx.lineWidth = 1.5 / view.scale;
+      ctx.setLineDash([8 / view.scale, 6 / view.scale]);
+      ctx.beginPath(); ctx.moveTo(left, 0); ctx.lineTo(right, 0); ctx.stroke();
+      ctx.restore();
+    }
+
+    elements.filter(e => e.type === 'vault').forEach(e => drawElement(e));
+    elements.filter(e => e.type === 'wall' || e.type === 'arc' || e.type === 'merged').forEach(e => drawElement(e));
+    elements.filter(e => e.type === 'pier').forEach(e => drawElement(e));
+    elements.filter(e => e.type === 'note').forEach(e => drawElement(e));
+
+    // Ligne-guide radiale depuis le centre de l'abside
+    if (step === 2 && isDrawing && activeRadialCenter && startWorld && currentWorld) {
+      const rx = startWorld.x - activeRadialCenter.cx;
+      const ry = startWorld.y - activeRadialCenter.cy;
+      const rLen = Math.hypot(rx, ry) || 1;
+      const ux = rx / rLen, uy = ry / rLen;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(217, 119, 6, 0.72)';
+      ctx.lineWidth = 1.8 / view.scale;
+      ctx.setLineDash([6 / view.scale, 5 / view.scale]);
+      ctx.beginPath();
+      ctx.moveTo(activeRadialCenter.cx, activeRadialCenter.cy);
+      ctx.lineTo(startWorld.x + ux * 160, startWorld.y + uy * 160);
+      ctx.stroke();
+      ctx.fillStyle = '#d97706';
+      ctx.beginPath();
+      ctx.arc(activeRadialCenter.cx, activeRadialCenter.cy, 5 / view.scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (step === 1 && rawStroke.length > 1) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(rawStroke[0].x, rawStroke[0].y);
+      for (let i = 1; i < rawStroke.length; i++) ctx.lineTo(rawStroke[i].x, rawStroke[i].y);
+      ctx.strokeStyle = 'rgba(29, 78, 216, 0.55)'; ctx.lineWidth = 5 / view.scale;
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke();
+      ctx.restore();
+    }
+
+    if (step === 2 && isDrawing && startWorld && currentWorld && currentTool !== 'eraser') {
+      if (currentTool === 'cut') {
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(startWorld.x, startWorld.y); ctx.lineTo(currentWorld.x, currentWorld.y);
+        ctx.strokeStyle = '#ea580c'; ctx.lineWidth = 6 / view.scale;
+        ctx.setLineDash([6 / view.scale, 6 / view.scale]); ctx.stroke();
+        ctx.restore();
+      } else if (currentTool === 'arc' && arcMode === 'chapel') {
+        const previewParts = buildRadiatingChapel(startWorld, currentWorld, activeRadialCenter);
+        previewParts.forEach(p => {
+          drawElement(p, true);
+          if (symmetryMode) {
+            if (p.type === 'wall') drawElement({ ...p, y1: -p.y1, y2: -p.y2 }, true);
+            else if (p.type === 'arc') drawElement(mirrorArc(p), true);
+          }
+        });
+      } else if (currentTool === 'vault' && vaultMode === 'radial') {
+        const center = activeRadialCenter || { cx: 0, cy: 0 };
+        const rv = makeRadialVault(startWorld, currentWorld, center);
+        drawElement(rv, true);
+        if (symmetryMode && !(Math.abs(rv.cy) < 2 && Math.abs(rv.a1 + rv.a2) < 0.08)) {
+          drawElement({ ...rv, cy: -rv.cy, a1: -rv.a1, a2: -rv.a2 }, true);
+        }
+      } else {
+        const previewEl = {
+          type: currentTool, x1: startWorld.x, y1: startWorld.y,
+          x2: currentWorld.x, y2: currentWorld.y, style: wallStyle
+        };
+        drawElement(previewEl, true);
+        if (symmetryMode) {
+          if (currentTool === 'wall' || currentTool === 'vault') {
+            drawElement({ ...previewEl, y1: -previewEl.y1, y2: -previewEl.y2 }, true);
+          } else if (currentTool === 'arc') {
+            drawElement(mirrorArc(previewEl), true);
+          }
+        }
+      }
+    }
+
+    if (snappedIndicator) {
+      ctx.beginPath();
+      ctx.arc(snappedIndicator.x, snappedIndicator.y, 10 / view.scale, 0, Math.PI * 2);
+      const colMap = { parallel: '#7c3aed', radial: '#d97706', curve: '#059669' };
+      ctx.strokeStyle = colMap[snappedIndicator.snapped] || '#1d4ed8';
+      ctx.lineWidth = 2.5 / view.scale;
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // EXPORT SVG PROPRE (ARCS ELLIPTIQUES + PILES À TAILLE VARIABLE)
+  // =========================================================================
+  function exportSVG() {
+    if (elements.length === 0) return alert("Le plan est vide.");
+    const bbox = computeBBox(elements);
+    const pad = 30;
+    const minX = bbox.minX - pad, minY = bbox.minY - pad;
+    const w = Math.ceil(bbox.w + pad * 2);
+    const h = Math.ceil(bbox.h + pad * 2 + 34);
+    const f = n => Number(n.toFixed(2));
+    let gVaults = '', gMerged = '', gWalls = '', gPiers = '', gNotes = '';
+
+    elements.forEach(el => {
+      if (el.type === 'vault') {
+        if (el.mode === 'radial') {
+          const [p1, p2, p3, p4] = getRadialVaultCorners(el);
+          const sweep = el.a2 >= el.a1 ? 1 : 0;
+          const largeArc = Math.abs(el.a2 - el.a1) > Math.PI ? 1 : 0;
+          if (el.r1 > 1) {
+            gVaults += `  <path d="M ${f(p1.x)} ${f(p1.y)} A ${f(el.r1)} ${f(el.r1)} 0 ${largeArc} ${sweep} ${f(p4.x)} ${f(p4.y)}" fill="none" stroke="#52525b" stroke-width="1.5" stroke-dasharray="5,5"/>\n`;
+          }
+          gVaults += `  <path d="M ${f(p2.x)} ${f(p2.y)} A ${f(el.r2)} ${f(el.r2)} 0 ${largeArc} ${sweep} ${f(p3.x)} ${f(p3.y)}" fill="none" stroke="#52525b" stroke-width="1.5" stroke-dasharray="5,5"/>\n`;
+          gVaults += `  <line x1="${f(p1.x)}" y1="${f(p1.y)}" x2="${f(p2.x)}" y2="${f(p2.y)}" stroke="#52525b" stroke-width="1.5" stroke-dasharray="5,5"/>\n`;
+          gVaults += `  <line x1="${f(p4.x)}" y1="${f(p4.y)}" x2="${f(p3.x)}" y2="${f(p3.y)}" stroke="#52525b" stroke-width="1.5" stroke-dasharray="5,5"/>\n`;
+          gVaults += `  <line x1="${f(p1.x)}" y1="${f(p1.y)}" x2="${f(p3.x)}" y2="${f(p3.y)}" stroke="#52525b" stroke-width="1.5" stroke-dasharray="5,5"/>\n`;
+          gVaults += `  <line x1="${f(p2.x)}" y1="${f(p2.y)}" x2="${f(p4.x)}" y2="${f(p4.y)}" stroke="#52525b" stroke-width="1.5" stroke-dasharray="5,5"/>\n`;
+        } else {
+          const x = Math.min(el.x1, el.x2), y = Math.min(el.y1, el.y2);
+          const rw = Math.abs(el.x2 - el.x1), rh = Math.abs(el.y2 - el.y1);
+          gVaults += `  <rect x="${f(x)}" y="${f(y)}" width="${f(rw)}" height="${f(rh)}" fill="none" stroke="#52525b" stroke-width="1.5" stroke-dasharray="5,5"/>\n`;
+          gVaults += `  <line x1="${f(el.x1)}" y1="${f(el.y1)}" x2="${f(el.x2)}" y2="${f(el.y2)}" stroke="#52525b" stroke-width="1.5" stroke-dasharray="5,5"/>\n`;
+          gVaults += `  <line x1="${f(el.x2)}" y1="${f(el.y1)}" x2="${f(el.x1)}" y2="${f(el.y2)}" stroke="#52525b" stroke-width="1.5" stroke-dasharray="5,5"/>\n`;
+        }
+      } else if (el.type === 'merged') {
+        const dash = el.style === 'dashed' ? ' stroke-dasharray="8,8" stroke-width="4"' : ' stroke-width="7"';
+        const dParts = el.parts.map(sub => {
+          if (!sub.length) return '';
+          let d = `M ${f(sub[0].x1)} ${f(sub[0].y1)}`;
+          sub.forEach(s => {
+            if (s.kind === 'line') d += ` L ${f(s.x2)} ${f(s.y2)}`;
+            else {
+              const g = getArcGeom(s);
+              const span = normAngle((s.sweep === 1 ? g.a2 - g.a1 : g.a1 - g.a2));
+              const largeArc = span > Math.PI ? 1 : 0;
+              d += ` A ${f(g.rx)} ${f(g.ry)} 0 ${largeArc} ${s.sweep} ${f(s.x2)} ${f(s.y2)}`;
+            }
+          });
+          return d;
+        }).filter(Boolean).join(' ');
+        gMerged += `  <path id="fusion-${el.id}" d="${dParts}" fill="none" stroke="#1a1a1a" stroke-linecap="round" stroke-linejoin="round"${dash}/>\n`;
+      } else if (el.type === 'wall') {
+        const dash = el.style === 'dashed' ? ' stroke-dasharray="8,8" stroke-width="4"' : ' stroke-width="7"';
+        gWalls += `  <line x1="${f(el.x1)}" y1="${f(el.y1)}" x2="${f(el.x2)}" y2="${f(el.y2)}" stroke="#1a1a1a" stroke-linecap="round"${dash}/>\n`;
+      } else if (el.type === 'arc') {
+        const g = getArcGeom(el);
+        const span = normAngle(g.a2 - g.a1);
+        const largeArc = span > Math.PI ? 1 : 0;
+        const dash = el.style === 'dashed' ? ' stroke-dasharray="8,8" stroke-width="4"' : ' stroke-width="7"';
+        gWalls += `  <path d="M ${f(el.x1)} ${f(el.y1)} A ${f(g.rx)} ${f(g.ry)} 0 ${largeArc} 1 ${f(el.x2)} ${f(el.y2)}" fill="none" stroke="#1a1a1a" stroke-linecap="round"${dash}/>\n`;
+      } else if (el.type === 'pier') {
+        const s = el.size || 7;
+        if (el.style === 'round') {
+          gPiers += `  <circle cx="${f(el.x)}" cy="${f(el.y)}" r="${f(s)}" fill="#1a1a1a"/>\n`;
+        } else if (el.style === 'square') {
+          const hs = s * 0.88;
+          gPiers += `  <rect x="${f(el.x-hs)}" y="${f(el.y-hs)}" width="${f(hs*2)}" height="${f(hs*2)}" fill="#1a1a1a"/>\n`;
+        } else {
+          const armL = s * 1.3, armW = s * 0.5;
+          gPiers += `  <path d="M${f(el.x-armL)} ${f(el.y-armW)}h${f(armL*2)}v${f(armW*2)}h${f(-armL*2)}z M${f(el.x-armW)} ${f(el.y-armL)}h${f(armW*2)}v${f(armL*2)}h${f(-armW*2)}z" fill="#1a1a1a"/>\n`;
+        }
+      } else if (el.type === 'note') {
+        gNotes += `  <circle cx="${f(el.x)}" cy="${f(el.y)}" r="10" fill="#dc2626"/>\n`;
+        gNotes += `  <text x="${f(el.x)}" y="${f(el.y+4)}" text-anchor="middle" fill="#fff" font-family="sans-serif" font-size="11" font-weight="bold">${el.num}</text>\n`;
+        if (el.text) {
+          const safe = el.text.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+          gNotes += `  <text x="${f(el.x+15)}" y="${f(el.y+4)}" fill="#991b1b" font-family="sans-serif" font-size="12">${safe}</text>\n`;
+        }
+      }
+    });
+
+    const barM = toMeters(bbox.w) > 30 ? 10 : 5;
+    const barPx = barM * pxPerMeter();
+    const bx = minX + 20, by = minY + h - 18;
+    const gScale = `  <path d="M ${f(bx)} ${f(by-6)} v 6 h ${f(barPx)} v -6" fill="none" stroke="#1a1a1a" stroke-width="2"/>\n` +
+                   `  <text x="${f(bx + barPx/2)}" y="${f(by-9)}" text-anchor="middle" fill="#1a1a1a" font-family="sans-serif" font-size="11" font-weight="bold">${barM} m</text>\n`;
+
+    const svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="${f(minX)} ${f(minY)} ${w} ${h}" width="${w}" height="${h}">
+<g id="voutes">\n${gVaults}</g>
+<g id="murs_fusionnes">\n${gMerged}</g>
+<g id="murs_individuels">\n${gWalls}</g>
+<g id="piliers">\n${gPiers}</g>
+<g id="annotations">\n${gNotes}</g>
+<g id="echelle">\n${gScale}</g>
+</svg>`;
+
+    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `plan-eglise-${new Date().toISOString().slice(0,10)}.svg`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  // =========================================================================
+  // INTERFACE DYNAMIQUE
+  // =========================================================================
+  function setStep(newStep) {
+    if (scaleOpen) closeScaleDrawer(true);
+    step = newStep;
+    selectedIds.clear();
+    document.querySelectorAll('.step-tab').forEach(t => t.classList.toggle('active', Number(t.dataset.step) === step));
+    updateUI(); render();
+  }
+
+  function updateHint() {
+    const pill = document.getElementById('hintPill');
+    if (step === 1) pill.textContent = "Trace au doigt un rectangle (nef/transept) ou un arc (chevet)";
+    else if (step === 2) {
+      const h = {
+        wall: "Mur : radial sur abside (orange) puis parallèle auto (violet)",
+        arc: arcMode === 'chapel'
+          ? "Chapelle rayonnante : touche l'abside et tire vers l'extérieur (murs parallèles)"
+          : "Abside simple : glisser entre les deux extrémités (sens horaire)",
+        cut: "Découpe : glisser le long du mur ou de l'arc pour évider",
+        vault: vaultMode === 'radial'
+          ? "Voûte tournante : glisser d'un angle interne à l'angle externe opposé du déambulatoire"
+          : "Voûte droite : glisser d'un angle à l'autre de la travée",
+        pier: "Pilier : toucher pour poser ou redimensionner une pile existante",
+        scale: "Ajuste en mètres (courbes et jonctions synchronisées)",
+        note: "Note : toucher pour épingler une observation",
+        eraser: "Gomme : toucher un élément pour le supprimer"
+      };
+      pill.textContent = h[currentTool] || "";
+    } else {
+      const n = selectedIds.size;
+      pill.textContent = n > 0
+        ? `${n} élément(s) sélectionné(s) — appuie sur Fusionner`
+        : "Touche les murs ou arcs à souder en un seul tracé SVG";
+    }
+  }
+
+  function updateUI() {
+    updateHint();
+    const actionBar = document.getElementById('actionBar');
+    const bottomBar = document.getElementById('bottomBar');
+    const subBar = document.getElementById('subBar');
+
+    if (step === 1) {
+      actionBar.innerHTML = `
+        <div class="btn-group">
+          <button class="top-btn" id="btnUndo">↩</button>
+          <button class="top-btn" id="btnRedo">↪</button>
+          <button class="top-btn danger" id="btnClear">Effacer</button>
+        </div>
+        <button class="top-btn primary" id="btnNextStep">Précision →</button>
+      `;
+      subBar.innerHTML = '';
+      bottomBar.innerHTML = `
+        <button class="tool-btn ${sketchZone==='auto'?'active':''}" data-sz="auto"><span>Auto</span></button>
+        <button class="tool-btn ${sketchZone==='nef'?'active':''}" data-sz="nef" style="color:var(--nef)"><span>Nef</span></button>
+        <button class="tool-btn ${sketchZone==='transept'?'active':''}" data-sz="transept" style="color:var(--transept)"><span>Transept</span></button>
+        <button class="tool-btn ${sketchZone==='chevet'?'active':''}" data-sz="chevet" style="color:var(--chevet)"><span>Chevet</span></button>
+      `;
+      bottomBar.querySelectorAll('[data-sz]').forEach(b => b.onclick = () => { sketchZone = b.dataset.sz; updateUI(); });
+      document.getElementById('btnNextStep').onclick = () => setStep(2);
+    }
+    else if (step === 2) {
+      actionBar.innerHTML = `
+        <div class="btn-group">
+          <button class="top-btn" id="btnUndo">↩</button>
+          <button class="top-btn" id="btnRedo">↪</button>
+          <button class="top-btn ${snapMode?'active':''}" id="btnSnap">${snapMode?'Schéma':'Terrain'}</button>
+          <button class="top-btn ${symmetryMode?'active':''}" id="btnSym">Symétrie</button>
+        </div>
+        <button class="top-btn primary" id="btnNextStep">Fusion →</button>
+      `;
+      document.getElementById('btnSnap').onclick = () => { snapMode = !snapMode; updateUI(); render(); };
+      document.getElementById('btnSym').onclick = () => { symmetryMode = !symmetryMode; updateUI(); render(); };
+      document.getElementById('btnNextStep').onclick = () => setStep(3);
+
+      if (!scaleOpen && currentTool === 'wall') {
+        subBar.innerHTML = `
+          <button class="sub-btn ${wallStyle==='solid'?'active':''}" data-ws="solid">Mur plein</button>
+          <button class="sub-btn ${wallStyle==='dashed'?'active':''}" data-ws="dashed">Restitué (---)</button>
+        `;
+        subBar.querySelectorAll('[data-ws]').forEach(b => b.onclick = () => { wallStyle = b.dataset.ws; updateUI(); });
+      } else if (!scaleOpen && currentTool === 'arc') {
+        subBar.innerHTML = `
+          <button class="sub-btn ${arcMode==='simple'?'active':''}" data-am="simple">Abside simple</button>
+          <button class="sub-btn ${arcMode==='chapel'?'active':''}" data-am="chapel">Rayonnante</button>
+          <button class="sub-btn ${wallStyle==='dashed'?'active':''}" data-ws="toggle">---</button>
+        `;
+        subBar.querySelectorAll('[data-am]').forEach(b => b.onclick = () => { arcMode = b.dataset.am; updateUI(); });
+        subBar.querySelector('[data-ws]').onclick = () => { wallStyle = wallStyle === 'solid' ? 'dashed' : 'solid'; updateUI(); };
+      } else if (!scaleOpen && currentTool === 'vault') {
+        subBar.innerHTML = `
+          <button class="sub-btn ${vaultMode==='rect'?'active':''}" data-vm="rect">Travée droite</button>
+          <button class="sub-btn ${vaultMode==='radial'?'active':''}" data-vm="radial">Tournante (déambul.)</button>
+        `;
+        subBar.querySelectorAll('[data-vm]').forEach(b => b.onclick = () => { vaultMode = b.dataset.vm; updateUI(); });
+      } else if (!scaleOpen && currentTool === 'pier') {
+        const diamM = toMeters(pierSize * 2).toFixed(1);
+        subBar.innerHTML = `
+          <button class="sub-btn ${pierStyle==='round'?'active':''}" data-ps="round">Colonne</button>
+          <button class="sub-btn ${pierStyle==='cross'?'active':''}" data-ps="cross">Cruciforme</button>
+          <button class="sub-btn ${pierStyle==='square'?'active':''}" data-ps="square">Carré</button>
+          <div class="size-stepper" title="Taille de la pile">
+            <button id="btnPierMinus">−</button>
+            <span>${diamM} m</span>
+            <button id="btnPierPlus">+</button>
+          </div>
+        `;
+        subBar.querySelectorAll('[data-ps]').forEach(b => b.onclick = () => { pierStyle = b.dataset.ps; updateUI(); });
+        document.getElementById('btnPierMinus').onclick = () => { pierSize = Math.max(3, pierSize - 1.5); updateUI(); };
+        document.getElementById('btnPierPlus').onclick = () => { pierSize = Math.min(26, pierSize + 1.5); updateUI(); };
+      } else subBar.innerHTML = '';
+
+      bottomBar.innerHTML = `
+        <button class="tool-btn ${currentTool==='wall'?'active':''}" data-t="wall">
+          <svg viewBox="0 0 24 24"><line x1="4" y1="20" x2="20" y2="4" stroke-width="3" stroke-linecap="round"/></svg><span>Mur</span>
+        </button>
+        <button class="tool-btn ${currentTool==='arc'?'active':''}" data-t="arc">
+          <svg viewBox="0 0 24 24"><path d="M5 18 A7 7 0 0 1 19 18" stroke-width="2.5" stroke-linecap="round"/></svg><span>Abside</span>
+        </button>
+        <button class="tool-btn cut ${currentTool==='cut'?'active':''}" data-t="cut">
+          <svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg><span>Découpe</span>
+        </button>
+        <button class="tool-btn ${currentTool==='vault'?'active':''}" data-t="vault">
+          <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" stroke-dasharray="3 2" stroke-width="1.2"/><line x1="4" y1="4" x2="20" y2="20" stroke-dasharray="3 2"/><line x1="20" y1="4" x2="4" y2="20" stroke-dasharray="3 2"/></svg><span>Voûte</span>
+        </button>
+        <button class="tool-btn ${currentTool==='pier'?'active':''}" data-t="pier">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" fill="currentColor"/></svg><span>Pilier</span>
+        </button>
+        <button class="tool-btn ${currentTool==='scale'?'active':''}" data-t="scale">
+          <svg viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg><span>Échelle</span>
+        </button>
+        <button class="tool-btn ${currentTool==='note'?'active':''}" data-t="note">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><text x="12" y="16" text-anchor="middle" font-size="11" fill="currentColor" stroke="none" font-weight="bold">1</text></svg><span>Note</span>
+        </button>
+        <button class="tool-btn eraser ${currentTool==='eraser'?'active':''}" data-t="eraser">
+          <svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"/></svg><span>Gomme</span>
+        </button>
+      `;
+      bottomBar.querySelectorAll('[data-t]').forEach(b => {
+        b.onclick = () => {
+          const t = b.dataset.t;
+          if (t === 'scale') { currentTool = 'scale'; openScaleDrawer(); }
+          else { if (scaleOpen) closeScaleDrawer(true); currentTool = t; }
+          updateUI();
+        };
+      });
+    }
+    else if (step === 3) {
+      const hasMergedSel = elements.some(e => selectedIds.has(e.id) && e.type === 'merged');
+      actionBar.innerHTML = `
+        <div class="btn-group">
+          <button class="top-btn" id="btnUndo">↩</button>
+          <button class="top-btn" id="btnRedo">↪</button>
+          <button class="top-btn" id="btnSelAll">Tout sél.</button>
+          <button class="top-btn" id="btnDesel">Désél.</button>
+        </div>
+        <span style="font-size:11.5px; font-weight:700; color:var(--merged);">${elements.filter(e=>e.type==='merged').length} fusion(s)</span>
+      `;
+      document.getElementById('btnSelAll').onclick = () => {
+        elements.filter(e => e.type==='wall' || e.type==='arc' || e.type==='merged').forEach(e => selectedIds.add(e.id));
+        render(); updateUI();
+      };
+      document.getElementById('btnDesel').onclick = () => { selectedIds.clear(); render(); updateUI(); };
+
+      subBar.innerHTML = '';
+      bottomBar.innerHTML = `
+        <button class="tool-btn merge-action" id="btnMerge" ${selectedIds.size < 2 ? 'disabled' : ''}>
+          <span>🔗 Fusionner (${selectedIds.size})</span>
+        </button>
+        <button class="tool-btn" id="btnUnmerge" ${!hasMergedSel ? 'disabled' : ''} style="border-color:var(--border);">
+          <span>✂️ Dissocier</span>
+        </button>
+        <button class="tool-btn export-action" id="btnExportSVG">
+          <span>⬇ Exporter SVG</span>
+        </button>
+      `;
+      document.getElementById('btnMerge').onclick = mergeSelectedSegments;
+      document.getElementById('btnUnmerge').onclick = unmergeSelected;
+      document.getElementById('btnExportSVG').onclick = exportSVG;
+    }
+
+    const bUndo = document.getElementById('btnUndo');
+    const bRedo = document.getElementById('btnRedo');
+    const bClear = document.getElementById('btnClear');
+    if (bUndo) bUndo.onclick = undo;
+    if (bRedo) bRedo.onclick = redo;
+    if (bClear) bClear.onclick = () => {
+      if (elements.length && confirm("Effacer tout le plan ?")) {
+        elements = []; selectedIds.clear(); saveHistory(); render(); updateUI();
+      }
+    };
+  }
+
+  document.querySelectorAll('#scaleTargets [data-target]').forEach(btn => {
+    btn.onclick = () => {
+      scaleSnapshot = JSON.parse(JSON.stringify(elements));
+      scaleTarget = btn.dataset.target;
+      document.querySelectorAll('#scaleTargets .sub-btn').forEach(b => b.classList.toggle('active', b === btn));
+      initScaleBase(); render();
+    };
+  });
+  document.getElementById('inGridMeters').addEventListener('change', e => {
+    const v = parseFloat(e.target.value);
+    if (v > 0.1) { metersPerGrid = v; persistLocal(); initScaleBase(); render(); }
+  });
+  ['slUniform', 'slX', 'slY'].forEach(id => {
+    document.getElementById(id).addEventListener('input', () => applyLiveScale(false));
+  });
+  ['inMetersX', 'inMetersY'].forEach(id => {
+    document.getElementById(id).addEventListener('change', () => applyLiveScale(true));
+  });
+  document.getElementById('btnCloseScale').onclick = () => closeScaleDrawer(false);
+  document.getElementById('btnResetScale').onclick = () => closeScaleDrawer(false);
+  document.getElementById('btnApplyScale').onclick = () => closeScaleDrawer(true);
+
+  const noteModal = document.getElementById('noteModal');
+  const noteInput = document.getElementById('noteInput');
+  function openNoteModal() {
+    noteInput.value = ''; noteModal.classList.add('open');
+    setTimeout(() => noteInput.focus(), 50);
+  }
+  document.getElementById('noteCancel').onclick = () => noteModal.classList.remove('open');
+  document.getElementById('noteSave').onclick = () => {
+    const text = noteInput.value.trim();
+    const num = elements.filter(e => e.type === 'note').length + 1;
+    if (pendingNotePos) {
+      elements.push({ id: genId(), type: 'note', x: pendingNotePos.x, y: pendingNotePos.y, num, text, zone: 'autre' });
+      saveHistory(); render();
+    }
+    noteModal.classList.remove('open');
+  };
+
+  document.querySelectorAll('.step-tab').forEach(tab => tab.onclick = () => setStep(Number(tab.dataset.step)));
+  document.getElementById('btnZoomIn').onclick = () => { view.scale = Math.min(4, view.scale * 1.25); render(); };
+  document.getElementById('btnZoomOut').onclick = () => { view.scale = Math.max(0.25, view.scale / 1.25); render(); };
+  document.getElementById('btnResetView').onclick = () => {
+    const rect = canvas.getBoundingClientRect();
+    view = { x: rect.width / 2, y: rect.height / 2, scale: 1 };
+    render();
+  };
+
+  loadLocal();
+  updateUI();
+  resize();
+
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    });
+  }
+})();
+</script>
+</body>
+</html>
