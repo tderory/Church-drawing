@@ -1757,10 +1757,10 @@
     else if (el.type === 'baie') {
       const w = el.size || 18;
       const hw = w / 2;
-      const hWall = 3.8; // demi-épaisseur du mur (7px)
+      const vEdge = 3.2;   // parements affleurants (3.2 + 0.3 = 3.5 = exactement le bord du mur de 7px)
+      const vMask = 3.55;  // masque exactement calé sur l'épaisseur du mur sans dépasser
       const side = el.side || 1;
 
-      // Projection (u le long du mur/arc, v perpendiculaire) -> coordonnées monde
       const proj = (u, v) => {
         if (el.curved) {
           const c = el.curved;
@@ -1772,7 +1772,6 @@
         return { x: el.x + u * ca - v * sa, y: el.y + u * sa + v * ca };
       };
 
-      // Échantillonnage d'un segment (u1,v1)->(u2,v2) en points courbés
       const sampleSeg = (u1, v1, u2, v2, steps = 8) => {
         const out = [];
         const n = el.curved ? steps : 1;
@@ -1796,9 +1795,9 @@
       const drawStrokePts = (pts, dashed = true) => {
         if (pts.length < 2) return;
         ctx.strokeStyle = '#1a1a1a';
-        ctx.lineWidth = 1.05;
+        ctx.lineWidth = 0.6;
         ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-        ctx.setLineDash(dashed ? [2.5, 2.2] : []);
+        ctx.setLineDash(dashed ? [1.8, 1.5] : []);
         ctx.beginPath();
         ctx.moveTo(pts[0].x, pts[0].y);
         for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
@@ -1806,49 +1805,59 @@
       };
 
       if (el.style === 'custom' && el.strokes && el.strokes.length) {
-        // Évidement le long de la courbe
+        // Calcul de l'emprise exacte en haut (y <= -0.1) et en bas (y >= 0.1) pour que l'évidement épouse l'ébrasement perso
+        let uTL = Infinity, uTR = -Infinity, uBL = Infinity, uBR = -Infinity;
+        let uMinAll = Infinity, uMaxAll = -Infinity;
+        el.strokes.forEach(st => st.forEach(pt => {
+          const u = pt.x * hw;
+          uMinAll = Math.min(uMinAll, u); uMaxAll = Math.max(uMaxAll, u);
+          if (pt.y <= -0.1) { uTL = Math.min(uTL, u); uTR = Math.max(uTR, u); }
+          if (pt.y >= 0.1)  { uBL = Math.min(uBL, u); uBR = Math.max(uBR, u); }
+        }));
+        if (!isFinite(uTL)) { uTL = uMinAll; uTR = uMaxAll; }
+        if (!isFinite(uBL)) { uBL = uMinAll; uBR = uMaxAll; }
+        if (!isFinite(uTL)) { uTL = -hw; uTR = hw; uBL = -hw; uBR = hw; }
+
         const maskPts = [
-          ...sampleSeg(-hw, -hWall - 0.5, hw, -hWall - 0.5, 10),
-          ...sampleSeg(hw, hWall + 0.5, -hw, hWall + 0.5, 10)
+          ...sampleSeg(uTL, -vMask, uTR, -vMask, 10),
+          ...sampleSeg(uBR, vMask, uBL, vMask, 10)
         ];
         drawPolyFill(maskPts);
-        drawStrokePts(sampleSeg(-hw, -3.5, hw, -3.5, 10), true);
-        drawStrokePts(sampleSeg(-hw, 3.5, hw, 3.5, 10), true);
+        drawStrokePts(sampleSeg(uTL, -vEdge, uTR, -vEdge, 10), true);
+        drawStrokePts(sampleSeg(uBL, vEdge, uBR, vEdge, 10), true);
+        // Les traits personnalisés sont mappés exactement entre y = ±0.3 (lignes bleues) -> v = ±vEdge
         el.strokes.forEach(st => {
           if (st.length < 2) return;
-          const pts = st.map(pt => proj(pt.x * hw, pt.y * hw));
-          drawStrokePts(pts, true);
+          const pts = st.map(pt => proj(pt.x * hw, (pt.y / 0.3) * vEdge));
+          drawStrokePts(pts, false);
         });
       } else if (el.style === 'splay') {
-        // Ébrasement simple : la limite latérale EST l'ébrasement (trapèze, aucun triangle rectangle vide)
-        const vWide = -side * hWall, vNarrow = side * hWall;
+        const vWide = -side * vEdge, vNarrow = side * vEdge;
+        const vWideM = -side * vMask, vNarrowM = side * vMask;
         const uN = hw * 0.45;
         const maskPts = [
-          ...sampleSeg(-hw, vWide, hw, vWide, 10),
-          proj(uN, vNarrow),
-          ...sampleSeg(uN, vNarrow, -uN, vNarrow, 6)
+          ...sampleSeg(-hw, vWideM, hw, vWideM, 10),
+          proj(uN, vNarrowM),
+          ...sampleSeg(uN, vNarrowM, -uN, vNarrowM, 6)
         ];
         drawPolyFill(maskPts);
-        // Parements en pointillés + ébrasements en trait fin
         drawStrokePts(sampleSeg(-hw, vWide, hw, vWide, 10), true);
         drawStrokePts(sampleSeg(-uN, vNarrow, uN, vNarrow, 6), true);
         drawStrokePts([proj(-hw, vWide), proj(-uN, vNarrow)], true);
         drawStrokePts([proj(hw, vWide), proj(uN, vNarrow)], true);
       } else {
-        // Double ébrasement : la limite latérale EST l'ébrasement (hexagone en sablier, aucun triangle isocèle vide)
         const uMid = hw * 0.42;
         const maskPts = [
-          ...sampleSeg(-hw, -hWall, hw, -hWall, 10),
+          ...sampleSeg(-hw, -vMask, hw, -vMask, 10),
           proj(uMid, 0),
-          ...sampleSeg(hw, hWall, -hw, hWall, 10),
+          ...sampleSeg(hw, vMask, -hw, vMask, 10),
           proj(-uMid, 0)
         ];
         drawPolyFill(maskPts);
-        // Parements + ébrasements + ligne de vitrage en pointillés
-        drawStrokePts(sampleSeg(-hw, -3.5, hw, -3.5, 10), true);
-        drawStrokePts(sampleSeg(-hw, 3.5, hw, 3.5, 10), true);
-        drawStrokePts([proj(-hw, -3.5), proj(-uMid, 0), proj(-hw, 3.5)], true);
-        drawStrokePts([proj(hw, -3.5), proj(uMid, 0), proj(hw, 3.5)], true);
+        drawStrokePts(sampleSeg(-hw, -vEdge, hw, -vEdge, 10), true);
+        drawStrokePts(sampleSeg(-hw, vEdge, hw, vEdge, 10), true);
+        drawStrokePts([proj(-hw, -vEdge), proj(-uMid, 0), proj(-hw, vEdge)], true);
+        drawStrokePts([proj(hw, -vEdge), proj(uMid, 0), proj(hw, vEdge)], true);
         drawStrokePts(sampleSeg(-uMid, 0, uMid, 0, 6), true);
       }
     }
@@ -2086,7 +2095,7 @@
           gPiers += `  <path d="M${f(el.x-armL)} ${f(el.y-armW)}h${f(armL*2)}v${f(armW*2)}h${f(-armL*2)}z M${f(el.x-armW)} ${f(el.y-armL)}h${f(armW*2)}v${f(armL*2)}h${f(-armW*2)}z" fill="#1a1a1a"/>\n`;
         }
       } else if (el.type === 'baie') {
-        const w = el.size || 18, hw = w / 2, hWall = 3.8, side = el.side || 1;
+        const w = el.size || 18, hw = w / 2, vEdge = 3.2, vMask = 3.55, side = el.side || 1;
         const proj = (u, v) => {
           if (el.curved) {
             const c = el.curved, rAvg = Math.max(10, (c.rx + c.ry) / 2), a = c.ang + u / rAvg;
@@ -2105,16 +2114,26 @@
 
         let inner = '';
         if (el.style === 'custom' && el.strokes && el.strokes.length) {
-          const mask = [...sampleSeg(-hw, -hWall-0.5, hw, -hWall-0.5, 10), ...sampleSeg(hw, hWall+0.5, -hw, hWall+0.5, 10)];
+          let uTL = Infinity, uTR = -Infinity, uBL = Infinity, uBR = -Infinity, uMinAll = Infinity, uMaxAll = -Infinity;
+          el.strokes.forEach(st => st.forEach(pt => {
+            const u = pt.x * hw;
+            uMinAll = Math.min(uMinAll, u); uMaxAll = Math.max(uMaxAll, u);
+            if (pt.y <= -0.1) { uTL = Math.min(uTL, u); uTR = Math.max(uTR, u); }
+            if (pt.y >= 0.1)  { uBL = Math.min(uBL, u); uBR = Math.max(uBR, u); }
+          }));
+          if (!isFinite(uTL)) { uTL = uMinAll; uTR = uMaxAll; }
+          if (!isFinite(uBL)) { uBL = uMinAll; uBR = uMaxAll; }
+          if (!isFinite(uTL)) { uTL = -hw; uTR = hw; uBL = -hw; uBR = hw; }
+          const mask = [...sampleSeg(uTL, -vMask, uTR, -vMask, 10), ...sampleSeg(uBR, vMask, uBL, vMask, 10)];
           inner += `<path d="${ptsToD(mask, true)}" fill="#ffffff"/>`;
-          inner += `<path d="${ptsToD(sampleSeg(-hw, -3.5, hw, -3.5, 10))}" fill="none" stroke="#1a1a1a" stroke-width="1" stroke-dasharray="2.5,2.2"/>`;
-          inner += `<path d="${ptsToD(sampleSeg(-hw, 3.5, hw, 3.5, 10))}" fill="none" stroke="#1a1a1a" stroke-width="1" stroke-dasharray="2.5,2.2"/>`;
+          inner += `<path d="${ptsToD(sampleSeg(uTL, -vEdge, uTR, -vEdge, 10))}" fill="none" stroke="#1a1a1a" stroke-width="0.6" stroke-dasharray="1.8,1.5"/>`;
+          inner += `<path d="${ptsToD(sampleSeg(uBL, vEdge, uBR, vEdge, 10))}" fill="none" stroke="#1a1a1a" stroke-width="0.6" stroke-dasharray="1.8,1.5"/>`;
           el.strokes.filter(st => st.length >= 2).forEach(st => {
-            inner += `<path d="${ptsToD(st.map(pt => proj(pt.x * hw, pt.y * hw)))}" fill="none" stroke="#1a1a1a" stroke-width="1" stroke-dasharray="2.5,2.2" stroke-linecap="round"/>`;
+            inner += `<path d="${ptsToD(st.map(pt => proj(pt.x * hw, (pt.y / 0.3) * vEdge)))}" fill="none" stroke="#1a1a1a" stroke-width="0.6" stroke-linecap="round"/>`;
           });
         } else if (el.style === 'splay') {
-          const vWide = -side * hWall, vNarrow = side * hWall, uN = hw * 0.45;
-          const mask = [...sampleSeg(-hw, vWide, hw, vWide, 10), proj(uN, vNarrow), ...sampleSeg(uN, vNarrow, -uN, vNarrow, 6)];
+          const vWide = -side * vEdge, vNarrow = side * vEdge, vWideM = -side * vMask, vNarrowM = side * vMask, uN = hw * 0.45;
+          const mask = [...sampleSeg(-hw, vWideM, hw, vWideM, 10), proj(uN, vNarrowM), ...sampleSeg(uN, vNarrowM, -uN, vNarrowM, 6)];
           inner += `<path d="${ptsToD(mask, true)}" fill="#ffffff"/>`;
           const strokes = [
             sampleSeg(-hw, vWide, hw, vWide, 10),
@@ -2122,19 +2141,19 @@
             [proj(-hw, vWide), proj(-uN, vNarrow)],
             [proj(hw, vWide), proj(uN, vNarrow)]
           ];
-          strokes.forEach(s => { inner += `<path d="${ptsToD(s)}" fill="none" stroke="#1a1a1a" stroke-width="1" stroke-dasharray="2.5,2.2"/>`; });
+          strokes.forEach(s => { inner += `<path d="${ptsToD(s)}" fill="none" stroke="#1a1a1a" stroke-width="0.6" stroke-dasharray="1.8,1.5"/>`; });
         } else {
           const uMid = hw * 0.42;
-          const mask = [...sampleSeg(-hw, -hWall, hw, -hWall, 10), proj(uMid, 0), ...sampleSeg(hw, hWall, -hw, hWall, 10), proj(-uMid, 0)];
+          const mask = [...sampleSeg(-hw, -vMask, hw, -vMask, 10), proj(uMid, 0), ...sampleSeg(hw, vMask, -hw, vMask, 10), proj(-uMid, 0)];
           inner += `<path d="${ptsToD(mask, true)}" fill="#ffffff"/>`;
           const strokes = [
-            sampleSeg(-hw, -3.5, hw, -3.5, 10),
-            sampleSeg(-hw, 3.5, hw, 3.5, 10),
-            [proj(-hw, -3.5), proj(-uMid, 0), proj(-hw, 3.5)],
-            [proj(hw, -3.5), proj(uMid, 0), proj(hw, 3.5)],
+            sampleSeg(-hw, -vEdge, hw, -vEdge, 10),
+            sampleSeg(-hw, vEdge, hw, vEdge, 10),
+            [proj(-hw, -vEdge), proj(-uMid, 0), proj(-hw, vEdge)],
+            [proj(hw, -vEdge), proj(uMid, 0), proj(hw, vEdge)],
             sampleSeg(-uMid, 0, uMid, 0, 6)
           ];
-          strokes.forEach(s => { inner += `<path d="${ptsToD(s)}" fill="none" stroke="#1a1a1a" stroke-width="1" stroke-dasharray="2.5,2.2"/>`; });
+          strokes.forEach(s => { inner += `<path d="${ptsToD(s)}" fill="none" stroke="#1a1a1a" stroke-width="0.6" stroke-dasharray="1.8,1.5"/>`; });
         }
         gBaies += `  <g>${inner}</g>\n`;
       } else if (el.type === 'ornament') {
@@ -2490,6 +2509,11 @@
     const stepG = shapeZoom >= 1.8 ? 0.05 : 0.1;
     let x = Math.round(pt.x / stepG) * stepG;
     let y = Math.round(pt.y / stepG) * stepG;
+    // Aimantation directe sur les deux parements bleus du mur (y = ±0.3)
+    if (shapeTarget === 'baie') {
+      if (Math.abs(pt.y - 0.3) < 0.06) y = 0.3;
+      else if (Math.abs(pt.y + 0.3) < 0.06) y = -0.3;
+    }
     if (anchor && shapeTool === 'line') {
       const dx = pt.x - anchor.x, dy = pt.y - anchor.y;
       const dist = Math.hypot(dx, dy);
@@ -2566,7 +2590,7 @@
 
     if (shapeTarget === 'baie') {
       // Repère des deux parements du mur horizontal
-      const dy = 0.25 * sc;
+      const dy = 0.3 * sc;
       sCtx.strokeStyle = 'rgba(29, 78, 216, 0.35)'; sCtx.lineWidth = 1.5;
       sCtx.beginPath();
       sCtx.moveTo(0, 120 - dy); sCtx.lineTo(240, 120 - dy);
