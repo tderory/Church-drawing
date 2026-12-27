@@ -294,6 +294,34 @@
   .help-info { min-width: 0; flex: 1; }
   .help-info b { display: block; font-size: 12.5px; color: var(--text); margin-bottom: 2px; }
   .help-info p { margin: 0; font-size: 11.2px; line-height: 1.35; color: var(--muted); }
+  .predraw-modal {
+    background: #fff; border-radius: 16px; width: 100%; max-width: 410px;
+    max-height: 86vh; display: flex; flex-direction: column; overflow: hidden;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.24);
+  }
+  .predraw-body {
+    padding: 10px 14px 12px; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  }
+  .predraw-table {
+    width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 10px;
+  }
+  .predraw-table th {
+    text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em;
+    color: var(--accent); padding: 8px 4px 4px; border-bottom: 1px solid #e5e7eb;
+  }
+  .predraw-table td {
+    padding: 5px 4px; border-bottom: 1px solid #f3f0e8; vertical-align: middle;
+  }
+  .predraw-table input, .predraw-table select {
+    width: 72px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px;
+    font-size: 12.5px; font-weight: 700; text-align: right; background: #fff; color: var(--text);
+    user-select: text;
+  }
+  .predraw-table select { width: 118px; text-align: left; }
+  .predraw-summary {
+    background: #f3f4f6; border-radius: 9px; padding: 8px 10px; font-size: 11.5px;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px;
+  }
 </style>
 </head>
 <body>
@@ -353,7 +381,7 @@
     </div>
 
     <div class="scale-footer">
-      <span id="scaleTip">Jonctions & courbes ajustées • Touche un mur pour l'assigner</span>
+      <span id="scaleTip">Touche un mur ou trace un rectangle pour réattribuer une zone</span>
       <div style="display:flex; gap:6px;">
         <button class="top-btn" id="btnResetScale">Annuler</button>
         <button class="top-btn primary" id="btnApplyScale">Appliquer</button>
@@ -428,6 +456,106 @@
     </div>
   </div>
 
+  <div class="modal-backdrop" id="predrawModal">
+    <div class="predraw-modal">
+      <div class="help-header">
+        <h3>📐 Pré-dessin & Échelle initiale</h3>
+        <button class="top-btn" id="predrawClose">✕</button>
+      </div>
+      <div class="predraw-body">
+        <div class="predraw-summary">
+          <div>
+            <b>Longueur totale : <span id="pdTotalLen">38.0</span> m</b><br>
+            <span style="color:var(--muted);">Case optimisée : 1 carreau = <b id="pdOptGrid">2.0</b> m</span>
+          </div>
+          <label style="display:flex; align-items:center; gap:4px; font-weight:600; cursor:pointer;">
+            <input type="checkbox" id="pdAutoGrid" checked style="width:auto; margin:0;"> Auto
+          </label>
+        </div>
+
+        <table class="predraw-table">
+          <tr><th colspan="2">Échelle de la grille</th></tr>
+          <tr>
+            <td>Taille d'une case (m)</td>
+            <td style="text-align:right;"><input type="number" id="pdGridM" value="2" step="0.5" min="0.5" max="20"></td>
+          </tr>
+
+          <tr><th colspan="2" style="color:var(--nef);">Nef</th></tr>
+          <tr>
+            <td>Longueur de la nef (m)</td>
+            <td style="text-align:right;"><input type="number" id="pdNefL" value="20" step="1" min="4" max="120"></td>
+          </tr>
+          <tr>
+            <td>Largeur vaisseau central (m)</td>
+            <td style="text-align:right;"><input type="number" id="pdNefW" value="8" step="0.5" min="3" max="30"></td>
+          </tr>
+          <tr>
+            <td>Nombre de travées</td>
+            <td style="text-align:right;"><input type="number" id="pdNefBays" value="4" step="1" min="1" max="14"></td>
+          </tr>
+          <tr>
+            <td>Bas-côtés (par côté)</td>
+            <td style="text-align:right;">
+              <select id="pdAisles">
+                <option value="0">0 (vaisseau unique)</option>
+                <option value="1" selected>1 (simples)</option>
+                <option value="2">2 (doubles)</option>
+              </select>
+            </td>
+          </tr>
+          <tr>
+            <td>Largeur d'un bas-côté (m)</td>
+            <td style="text-align:right;"><input type="number" id="pdAisleW" value="4" step="0.5" min="2" max="12"></td>
+          </tr>
+
+          <tr><th colspan="2" style="color:var(--transept);">Transept</th></tr>
+          <tr>
+            <td>Largeur totale N–S (m)</td>
+            <td style="text-align:right;"><input type="number" id="pdTransW" value="24" step="1" min="0" max="100"></td>
+          </tr>
+          <tr>
+            <td>Profondeur E–O (m)</td>
+            <td style="text-align:right;"><input type="number" id="pdTransD" value="8" step="0.5" min="0" max="25"></td>
+          </tr>
+          <tr>
+            <td>Absidioles sur transept (par bras)</td>
+            <td style="text-align:right;"><input type="number" id="pdTransAbs" value="1" step="1" min="0" max="2"></td>
+          </tr>
+
+          <tr><th colspan="2" style="color:var(--chevet);">Chevet</th></tr>
+          <tr>
+            <td>Longueur du chœur droit (m)</td>
+            <td style="text-align:right;"><input type="number" id="pdChevetL" value="6" step="0.5" min="0" max="40"></td>
+          </tr>
+          <tr>
+            <td>Largeur du chevet (m)</td>
+            <td style="text-align:right;"><input type="number" id="pdChevetW" value="8" step="0.5" min="3" max="30"></td>
+          </tr>
+          <tr>
+            <td>Type de chevet</td>
+            <td style="text-align:right;">
+              <select id="pdChevetType">
+                <option value="apse" selected>Abside simple</option>
+                <option value="ambulatory">Déambulatoire</option>
+              </select>
+            </td>
+          </tr>
+          <tr>
+            <td>Chapelles rayonnantes</td>
+            <td style="text-align:right;"><input type="number" id="pdChapels" value="0" step="1" min="0" max="5"></td>
+          </tr>
+        </table>
+      </div>
+      <div class="modal-actions" style="padding:10px 14px; border-top:1px solid var(--border); justify-content:space-between;">
+        <button class="top-btn" id="predrawScaleOnly" title="Appliquer seulement la taille de case">Échelle seule</button>
+        <div style="display:flex; gap:6px;">
+          <button class="top-btn" id="predrawCancel">Annuler</button>
+          <button class="top-btn primary" id="predrawGenerate">Générer le plan</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
 <script>
 (() => {
   const canvas = document.getElementById('canvas');
@@ -449,14 +577,18 @@
   let wallStyle = 'solid';
   let arcMode = 'simple'; // 'simple' | 'chapel'
   let vaultMode = 'rect'; // 'rect' | 'radial' | 'arch'
+  let vaultOculus = false; // Clé de voûte avec oculus central
   let pierStyle = 'round'; // 'round' | 'cross' | 'square' | 'square_col' | 'cross_col' | 'octagonal' | 'cantonnee' | 'cross_engaged' | 'fasciculee' | 'quadrilobee' | 'losangee' | 'ondulee' | 'custom'
   let pierBase = 'none';   // 'none' | 'contour' | 'square' | 'octagonal' | 'spurs'
   let pierSize = 7;
-  let baieStyle = 'double'; // 'splay' | 'double' | 'custom'
+  let baieStyle = 'double'; // 'splay' | 'double' | 'colonnettes' | 'geminee' | 'portail' | 'portail_trumeau' | 'portail_carre' | 'feuillure' | 'lancette' | 'dissymetrique' | 'custom'
   let baieSize = 18;
   let baieFlip = 1; // 1 ou -1 pour inverser le sens intérieur/extérieur
-  let ornamentStyle = 'pilaster'; // 'pilaster' | 'engaged'
+  let baieVoussures = 2; // Nombre de voussures / ressauts (1 à 5) pour les portails
+  let ornamentStyle = 'pilaster'; // 'pilaster' | 'engaged' | 'quarter_engaged' | 'buttress'
   let ornamentSize = 7;
+  let ornamentFlip = 1; // 1 ou -1 pour inverser le sens intérieur/extérieur des ornements
+  let scaleRectSel = null; // { x1, y1, x2, y2 } pour réattribution rectangulaire de zone
   let customPierStrokes = [];
   let customBaieStrokes = [];
   let snapMode = true;
@@ -1316,6 +1448,24 @@
   // =========================================================================
   // ÉTAPE 3 : FUSION DE SEGMENTS
   // =========================================================================
+  function getElementCenter(el) {
+    if (el.type === 'wall' || el.type === 'arc' || (el.type === 'vault' && el.mode !== 'radial')) {
+      return { x: (el.x1 + el.x2) / 2, y: (el.y1 + el.y2) / 2 };
+    }
+    if (el.type === 'vault' && el.mode === 'radial') {
+      const midA = (el.a1 + el.a2) / 2, midR = (el.r1 + el.r2) / 2;
+      return { x: el.cx + Math.cos(midA) * midR, y: el.cy + Math.sin(midA) * midR };
+    }
+    if (el.type === 'pier' || el.type === 'baie' || el.type === 'ornament' || el.type === 'note') {
+      return { x: el.x, y: el.y };
+    }
+    if (el.type === 'merged') {
+      const bb = computeBBox([el]);
+      return bb ? { x: (bb.minX + bb.maxX) / 2, y: (bb.minY + bb.maxY) / 2 } : { x: 0, y: 0 };
+    }
+    return { x: 0, y: 0 };
+  }
+
   function hitTestElement(worldPt, allowedTypes = null) {
     const tol = 18 / view.scale;
     for (let i = elements.length - 1; i >= 0; i--) {
@@ -1537,17 +1687,8 @@
 
     if (scaleOpen) {
       if (scaleTarget !== 'all') {
-        const hit = hitTestElement(wPt);
-        if (hit) {
-          hit.zone = scaleTarget;
-          if (scaleSnapshot) {
-            const snapEl = scaleSnapshot.find(s => s.id === hit.id);
-            if (snapEl) snapEl.zone = scaleTarget;
-          }
-          initScaleBase();
-          showToast(`Assigné à : ${labelZone(scaleTarget)}`);
-          render();
-        }
+        scaleRectSel = { x1: wPt.x, y1: wPt.y, x2: wPt.x, y2: wPt.y };
+        render();
       }
       return;
     }
@@ -1603,18 +1744,42 @@
       const strokesCopy = baieStyle === 'custom' ? JSON.parse(JSON.stringify(customBaieStrokes)) : null;
       addElementWithSymmetry({
         id: genId(), type: 'baie', x: att.x, y: att.y, angle: att.angle, side: (att.side || 1) * baieFlip,
-        size: baieSize, style: baieStyle, strokes: strokesCopy, zone: att.zone,
+        size: baieSize, style: baieStyle, voussures: baieVoussures, strokes: strokesCopy, zone: att.zone,
         curved: att.curved || null
       });
       saveHistory(); render(); return;
     }
     if (currentTool === 'ornament') {
+      // Toucher un ornement existant inverse son sens (ou tourne le quart de colonne)
+      const hitOrn = hitTestElement(wPt, ['ornament']);
+      if (hitOrn) {
+        if (hitOrn.style === 'quarter_engaged') {
+          const curS = hitOrn.side || 1, curF = hitOrn.flipX || 1;
+          if (curS === 1 && curF === 1) { hitOrn.flipX = -1; }
+          else if (curS === 1 && curF === -1) { hitOrn.side = -1; hitOrn.flipX = -1; }
+          else if (curS === -1 && curF === -1) { hitOrn.flipX = 1; }
+          else { hitOrn.side = 1; hitOrn.flipX = 1; }
+        } else {
+          hitOrn.side = -(hitOrn.side || 1);
+        }
+        if (symmetryMode && Math.abs(hitOrn.y) >= 2) {
+          const mirrorOrn = elements.find(e => e.type === 'ornament' && e.id !== hitOrn.id && Math.hypot(e.x - hitOrn.x, e.y + hitOrn.y) < 6);
+          if (mirrorOrn) {
+            mirrorOrn.side = -(hitOrn.side || 1);
+            if (hitOrn.style === 'quarter_engaged') mirrorOrn.flipX = hitOrn.flipX || 1;
+          }
+        }
+        saveHistory(); render();
+        showToast(hitOrn.style === 'quarter_engaged' ? "Quart de colonne pivoté" : "Sens de l'ornement inversé");
+        return;
+      }
       const att = forceGrid
         ? (findWallOrArcAttachment(snapFullGridPt(wPt), 45, wPt) || findWallOrArcAttachment(wPt, 40))
         : findWallOrArcAttachment(wPt, 40);
       if (!att) { showToast("Touche près d'un mur ou d'une abside pour poser l'ornement"); return; }
       addElementWithSymmetry({
-        id: genId(), type: 'ornament', x: att.x, y: att.y, angle: att.angle, side: att.side,
+        id: genId(), type: 'ornament', x: att.x, y: att.y, angle: att.angle,
+        side: (att.side || 1) * ornamentFlip, flipX: 1,
         size: ornamentSize, style: ornamentStyle, zone: att.zone
       });
       saveHistory(); render(); return;
@@ -1656,6 +1821,11 @@
       render(); return;
     }
 
+    if (scaleOpen && scaleRectSel && pointers.size === 1) {
+      const wPtS = screenToWorld(sx, sy);
+      scaleRectSel.x2 = wPtS.x; scaleRectSel.y2 = wPtS.y;
+      render(); return;
+    }
     if (!isDrawing || pointers.size !== 1) return;
     const wPt = screenToWorld(sx, sy);
 
@@ -1689,6 +1859,44 @@
     pointers.delete(e.pointerId);
     if (pointers.size < 2) isPinching = false;
 
+    if (scaleOpen && scaleRectSel && pointers.size === 0) {
+      const r = scaleRectSel;
+      scaleRectSel = null;
+      const dist = Math.hypot(r.x2 - r.x1, r.y2 - r.y1);
+      if (dist < 10 / view.scale) {
+        const hit = hitTestElement({ x: r.x1, y: r.y1 });
+        if (hit) {
+          hit.zone = scaleTarget;
+          if (scaleSnapshot) {
+            const snapEl = scaleSnapshot.find(s => s.id === hit.id);
+            if (snapEl) snapEl.zone = scaleTarget;
+          }
+          initScaleBase();
+          showToast(`Assigné à : ${labelZone(scaleTarget)}`);
+        }
+      } else {
+        const minX = Math.min(r.x1, r.x2), maxX = Math.max(r.x1, r.x2);
+        const minY = Math.min(r.y1, r.y2), maxY = Math.max(r.y1, r.y2);
+        let count = 0;
+        elements.forEach(el => {
+          const c = getElementCenter(el);
+          if (c.x >= minX && c.x <= maxX && c.y >= minY && c.y <= maxY) {
+            el.zone = scaleTarget;
+            if (scaleSnapshot) {
+              const snapEl = scaleSnapshot.find(s => s.id === el.id);
+              if (snapEl) snapEl.zone = scaleTarget;
+            }
+            count++;
+          }
+        });
+        if (count > 0) {
+          initScaleBase();
+          showToast(`${count} élément(s) réattribué(s) à : ${labelZone(scaleTarget)}`);
+        }
+      }
+      render(); return;
+    }
+
     if (isDrawing && pointers.size === 0) {
       isDrawing = false;
       snappedIndicator = null;
@@ -1715,6 +1923,7 @@
             } else if (currentTool === 'vault' && vaultMode === 'radial') {
               const center = activeRadialCenter || { cx: 0, cy: 0 };
               const rv = makeRadialVault(startWorld, currentWorld, center);
+              rv.oculus = vaultOculus;
               addElementWithSymmetry(rv);
               saveHistory();
               showToast("Voûte tournante (déambulatoire) ajoutée");
@@ -1734,7 +1943,7 @@
               addElementWithSymmetry({
                 id: genId(), type: currentTool,
                 x1: startWorld.x, y1: startWorld.y, x2: currentWorld.x, y2: currentWorld.y,
-                style: wallStyle, zone: z
+                style: wallStyle, oculus: currentTool === 'vault' ? vaultOculus : false, zone: z
               });
               saveHistory();
             }
@@ -1954,25 +2163,53 @@
       strokes.push({ pts: sampleSeg(-uMid, 0, uMid, 0, 6), dashed: false });
       const mPt = proj(0, 0);
       dots.push({ x: mPt.x, y: mPt.y, r: Math.max(1.15, Math.min(1.8, w * 0.085)) });
-    } else if (el.style === 'portail') {
-      // Portail à 2 ressauts nets en escalier (sans vitrage) + colonnettes d'angle
+    } else if (el.style === 'portail' || el.style === 'portail_trumeau' || el.style === 'portail_carre') {
+      // Portails à N voussures (1 à 5) : classique, à trumeau central, ou carré (ressauts droits sans colonnettes)
+      const nV = Math.max(1, Math.min(5, el.voussures || 2));
       const vIn = -side * vEdge, vOut = side * vEdge, vInM = -side * vMask, vOutM = side * vMask;
-      const u0 = hw * 0.42, u1 = hw * 0.70, u2 = hw;
+      const uInner = hw * (el.style === 'portail_carre' ? 0.56 : 0.42);
+      const uOuter = hw;
+
+      const buildStairs = (sign) => {
+        const pts = [proj(sign * uInner, vIn)];
+        for (let i = 0; i < nV; i++) {
+          const vStep = side * (-0.4 + (i / nV) * (vEdge + 0.4));
+          const uCurr = uInner + (i / nV) * (uOuter - uInner);
+          const uNext = uInner + ((i + 1) / nV) * (uOuter - uInner);
+          pts.push(proj(sign * uCurr, vStep), proj(sign * uNext, vStep));
+        }
+        pts.push(proj(sign * uOuter, vOut));
+        return pts;
+      };
+
+      const rightStairs = buildStairs(1);
+      const leftStairs = buildStairs(-1);
       maskPts = [
-        ...sampleSeg(-u0, vInM, u0, vInM, 6),
-        proj(u0, 0), proj(u1, 0), proj(u1, side * 1.6), proj(u2, side * 1.6),
-        ...sampleSeg(u2, vOutM, -u2, vOutM, 10),
-        proj(-u2, side * 1.6), proj(-u1, side * 1.6), proj(-u1, 0), proj(-u0, 0)
+        ...sampleSeg(-uInner, vInM, uInner, vInM, 6),
+        ...rightStairs.slice(1, -1),
+        ...sampleSeg(uOuter, vOutM, -uOuter, vOutM, 10),
+        ...leftStairs.slice(1, -1).reverse()
       ];
-      strokes.push({ pts: sampleSeg(-u0, vIn, u0, vIn, 6), dashed: true });
-      strokes.push({ pts: sampleSeg(-u2, vOut, u2, vOut, 10), dashed: true });
-      strokes.push({ pts: [proj(-u0, vIn), proj(-u0, 0), proj(-u1, 0), proj(-u1, side * 1.6), proj(-u2, side * 1.6), proj(-u2, vOut)], dashed: false });
-      strokes.push({ pts: [proj(u0, vIn), proj(u0, 0), proj(u1, 0), proj(u1, side * 1.6), proj(u2, side * 1.6), proj(u2, vOut)], dashed: false });
-      const rC = Math.max(0.75, Math.min(1.15, w * 0.052));
-      [[-0.56, 0.85], [0.56, 0.85], [-0.85, 2.35], [0.85, 2.35]].forEach(([fu, dv]) => {
-        const pt = proj(hw * fu, side * dv);
-        dots.push({ x: pt.x, y: pt.y, r: rC });
-      });
+      strokes.push({ pts: sampleSeg(-uInner, vIn, uInner, vIn, 6), dashed: true });
+      strokes.push({ pts: sampleSeg(-uOuter, vOut, uOuter, vOut, 10), dashed: true });
+      strokes.push({ pts: leftStairs, dashed: false });
+      strokes.push({ pts: rightStairs, dashed: false });
+
+      if (el.style !== 'portail_carre') {
+        const rC = Math.max(0.55, Math.min(1.05, (uOuter - uInner) / (nV * 2.3)));
+        for (let i = 0; i < nV; i++) {
+          const vStep = side * (-0.4 + ((i + 0.52) / nV) * (vEdge + 0.4));
+          const uCol = uInner + ((i + 0.48) / nV) * (uOuter - uInner);
+          const pL = proj(-uCol, vStep), pR = proj(uCol, vStep);
+          dots.push({ x: pL.x, y: pL.y, r: rC }, { x: pR.x, y: pR.y, r: rC });
+        }
+      }
+      if (el.style === 'portail_trumeau') {
+        // Trumeau central (pilier séparant les deux vantaux)
+        const tw = Math.max(1.2, Math.min(2.2, uInner * 0.22));
+        const pTr = proj(0, -side * 0.6);
+        dots.push({ x: pTr.x, y: pTr.y, r: tw * 0.72, square: true });
+      }
     } else if (el.style === 'feuillure') {
       // Ébrasement intérieur (-side) + feuillure droite en retrait vers l'extérieur (side)
       const vIn = -side * vEdge, vOut = side * vEdge, vInM = -side * vMask, vOutM = side * vMask;
@@ -2093,6 +2330,24 @@
         ctx.moveTo(el.x2, el.y1); ctx.lineTo(el.x1, el.y2);
         ctx.stroke();
       }
+      // Clé de voûte avec oculus central
+      if (el.oculus && el.mode !== 'arch') {
+        let ox, oy, oR;
+        if (el.mode === 'radial') {
+          const midA = (el.a1 + el.a2) / 2, midR = (el.r1 + el.r2) / 2;
+          ox = el.cx + Math.cos(midA) * midR; oy = el.cy + Math.sin(midA) * midR;
+          oR = Math.max(3.5, Math.min(9, Math.abs(el.r2 - el.r1) * 0.14));
+        } else {
+          ox = (el.x1 + el.x2) / 2; oy = (el.y1 + el.y2) / 2;
+          oR = Math.max(3.5, Math.min(9, Math.min(Math.abs(el.x2 - el.x1), Math.abs(el.y2 - el.y1)) * 0.14));
+        }
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#f8f6f1';
+        ctx.beginPath(); ctx.arc(ox, oy, oR, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = isPreview ? '#1d4ed8' : '#3f3f46'; ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.beginPath(); ctx.arc(ox, oy, oR * 0.52, 0, Math.PI * 2); ctx.stroke();
+      }
     }
     else if (el.type === 'pier') {
       const s = el.size || 7;
@@ -2123,24 +2378,25 @@
       }
 
       if (el.style === 'custom' && el.strokes && el.strokes.length) {
-        const sw = Math.max(1.5, s * 0.22);
-        const drawCustom = (lw, strokeCol) => {
-          ctx.strokeStyle = strokeCol; ctx.lineWidth = lw;
+        const sw = Math.max(1.4, s * 0.2);
+        const drawCustom = (lw, strokeCol, doFill = false) => {
+          ctx.strokeStyle = strokeCol; ctx.fillStyle = strokeCol; ctx.lineWidth = lw;
           ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.setLineDash([]);
+          ctx.beginPath();
           el.strokes.forEach(st => {
             if (st.length < 2) return;
-            ctx.beginPath();
             ctx.moveTo(el.x + st[0].x * s * 1.3, el.y + st[0].y * s * 1.3);
             for (let i = 1; i < st.length; i++) ctx.lineTo(el.x + st[i].x * s * 1.3, el.y + st[i].y * s * 1.3);
-            ctx.stroke();
           });
+          if (doFill) ctx.fill('nonzero');
+          ctx.stroke();
         };
         if (el.base === 'contour') {
           const pad = Math.max(2.0, s * 0.26);
-          drawCustom(sw + pad * 2, col);
-          drawCustom(sw + Math.max(0.5, pad - 0.85) * 2, '#f8f6f1');
+          drawCustom(sw + pad * 2, col, true);
+          drawCustom(sw + Math.max(0.5, pad - 0.85) * 2, '#f8f6f1', true);
         }
-        drawCustom(sw, col);
+        drawCustom(sw, col, true);
       } else {
         if (el.base === 'contour') {
           const pad = Math.max(2.0, s * 0.26);
@@ -2171,23 +2427,39 @@
       });
       if (bd.dots.length) {
         ctx.fillStyle = '#1a1a1a';
-        bd.dots.forEach(d => { ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2); ctx.fill(); });
+        bd.dots.forEach(d => { if (d.square) ctx.fillRect(d.x - d.r, d.y - d.r, d.r * 2, d.r * 2); else { ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2); ctx.fill(); } });
       }
     }
     else if (el.type === 'ornament') {
       const s = el.size || 7;
       const side = el.side || 1;
+      const fx = el.flipX || 1;
       ctx.translate(el.x, el.y);
       ctx.rotate(el.angle || 0);
-      ctx.fillStyle = '#1a1a1a';
+      ctx.fillStyle = (scaleOpen && el.zone) ? (ZONE_COLORS[el.zone] || '#1a1a1a') : '#1a1a1a';
       if (el.style === 'engaged') {
-        // Colonne engagée (demi-cercle saillant sur la face choisie)
         ctx.beginPath();
         ctx.arc(0, side * 2, s * 0.9, side > 0 ? 0 : Math.PI, side > 0 ? Math.PI : Math.PI * 2, false);
         ctx.closePath();
         ctx.fill();
+      } else if (el.style === 'quarter_engaged') {
+        // Quart de colonne engagée (90°) orientable selon side et flipX
+        const r = s * 1.05;
+        const cy0 = side * 2;
+        ctx.beginPath();
+        ctx.moveTo(0, cy0);
+        if (side > 0 && fx > 0) ctx.arc(0, cy0, r, 0, Math.PI / 2, false);
+        else if (side > 0 && fx < 0) ctx.arc(0, cy0, r, Math.PI / 2, Math.PI, false);
+        else if (side < 0 && fx < 0) ctx.arc(0, cy0, r, Math.PI, Math.PI * 1.5, false);
+        else ctx.arc(0, cy0, r, Math.PI * 1.5, Math.PI * 2, false);
+        ctx.closePath();
+        ctx.fill();
+      } else if (el.style === 'buttress') {
+        // Contrefort : saillie rectangulaire profonde et massive
+        const pw = s * 1.2, ph = s * 1.95;
+        ctx.fillRect(-pw / 2, side > 0 ? 1 : -1 - ph, pw, ph);
       } else {
-        // Pilastre (rectangle saillant)
+        // Pilastre
         const pw = s * 1.4, ph = s * 0.85;
         ctx.fillRect(-pw / 2, side > 0 ? 1 : -1 - ph, pw, ph);
       }
@@ -2325,6 +2597,22 @@
       }
     }
 
+    if (scaleOpen && scaleRectSel) {
+      const rx = Math.min(scaleRectSel.x1, scaleRectSel.x2);
+      const ry = Math.min(scaleRectSel.y1, scaleRectSel.y2);
+      const rw = Math.abs(scaleRectSel.x2 - scaleRectSel.x1);
+      const rh = Math.abs(scaleRectSel.y2 - scaleRectSel.y1);
+      const zCol = ZONE_COLORS[scaleTarget] || '#1d4ed8';
+      ctx.save();
+      ctx.fillStyle = zCol + '22';
+      ctx.strokeStyle = zCol;
+      ctx.lineWidth = 2 / view.scale;
+      ctx.setLineDash([6 / view.scale, 4 / view.scale]);
+      ctx.fillRect(rx, ry, rw, rh);
+      ctx.strokeRect(rx, ry, rw, rh);
+      ctx.restore();
+    }
+
     if (snappedIndicator) {
       const colMap = { parallel: '#7c3aed', radial: '#d97706', curve: '#059669', forceGrid: '#0f766e' };
       ctx.strokeStyle = colMap[snappedIndicator.snapped] || '#1d4ed8';
@@ -2378,6 +2666,19 @@
           gVaults += `  <line x1="${f(el.x1)}" y1="${f(el.y1)}" x2="${f(el.x2)}" y2="${f(el.y2)}" stroke="#52525b" stroke-width="1.5" stroke-dasharray="5,5"/>\n`;
           gVaults += `  <line x1="${f(el.x2)}" y1="${f(el.y1)}" x2="${f(el.x1)}" y2="${f(el.y2)}" stroke="#52525b" stroke-width="1.5" stroke-dasharray="5,5"/>\n`;
         }
+        if (el.oculus && el.mode !== 'arch') {
+          let ox, oy, oR;
+          if (el.mode === 'radial') {
+            const midA = (el.a1 + el.a2) / 2, midR = (el.r1 + el.r2) / 2;
+            ox = el.cx + Math.cos(midA) * midR; oy = el.cy + Math.sin(midA) * midR;
+            oR = Math.max(3.5, Math.min(9, Math.abs(el.r2 - el.r1) * 0.14));
+          } else {
+            ox = (el.x1 + el.x2) / 2; oy = (el.y1 + el.y2) / 2;
+            oR = Math.max(3.5, Math.min(9, Math.min(Math.abs(el.x2 - el.x1), Math.abs(el.y2 - el.y1)) * 0.14));
+          }
+          gVaults += `  <circle cx="${f(ox)}" cy="${f(oy)}" r="${f(oR)}" fill="#ffffff" stroke="#3f3f46" stroke-width="1.5"/>\n`;
+          gVaults += `  <circle cx="${f(ox)}" cy="${f(oy)}" r="${f(oR*0.52)}" fill="none" stroke="#3f3f46" stroke-width="1.2"/>\n`;
+        }
       } else if (el.type === 'merged') {
         const dash = el.style === 'dashed' ? ' stroke-dasharray="8,8" stroke-width="4"' : ' stroke-width="7"';
         const dParts = el.parts.map(sub => {
@@ -2426,10 +2727,10 @@
           ).join(' ');
           if (el.base === 'contour') {
             const pad = Math.max(2.0, s * 0.26);
-            pInner += `<path d="${d}" fill="none" stroke="#1a1a1a" stroke-width="${f(sw + pad * 2)}" stroke-linecap="round" stroke-linejoin="round"/>`;
-            pInner += `<path d="${d}" fill="none" stroke="#ffffff" stroke-width="${f(sw + Math.max(0.5, pad - 0.85) * 2)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+            pInner += `<path d="${d}" fill="#1a1a1a" stroke="#1a1a1a" stroke-width="${f(sw + pad * 2)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+            pInner += `<path d="${d}" fill="#ffffff" stroke="#ffffff" stroke-width="${f(sw + Math.max(0.5, pad - 0.85) * 2)}" stroke-linecap="round" stroke-linejoin="round"/>`;
           }
-          pInner += `<path d="${d}" fill="none" stroke="#1a1a1a" stroke-width="${f(sw)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+          pInner += `<path d="${d}" fill="#1a1a1a" stroke="#1a1a1a" stroke-width="${f(sw)}" stroke-linecap="round" stroke-linejoin="round"/>`;
         } else {
           if (el.base === 'contour') {
             const pad = Math.max(2.0, s * 0.26);
@@ -2450,14 +2751,22 @@
           const dashAttr = s.dashed ? ' stroke-dasharray="1.8,1.5"' : '';
           inner += `<path d="${ptsToD(s.pts)}" fill="none" stroke="#1a1a1a" stroke-width="0.6" stroke-linecap="round" stroke-linejoin="round"${dashAttr}/>`;
         });
-        bd.dots.forEach(d => { inner += `<circle cx="${f(d.x)}" cy="${f(d.y)}" r="${f(d.r)}" fill="#1a1a1a"/>`; });
+        bd.dots.forEach(d => { inner += d.square ? `<rect x="${f(d.x-d.r)}" y="${f(d.y-d.r)}" width="${f(d.r*2)}" height="${f(d.r*2)}" fill="#1a1a1a"/>` : `<circle cx="${f(d.x)}" cy="${f(d.y)}" r="${f(d.r)}" fill="#1a1a1a"/>`; });
         gBaies += `  <g>${inner}</g>\n`;
       } else if (el.type === 'ornament') {
-        const s = el.size || 7, side = el.side || 1, deg = ((el.angle || 0) * 180 / Math.PI);
+        const s = el.size || 7, side = el.side || 1, fx = el.flipX || 1, deg = ((el.angle || 0) * 180 / Math.PI);
         let shape = '';
         if (el.style === 'engaged') {
           const r = s * 0.9, cy = side * 2;
           shape = `<path d="M ${f(-r)} ${f(cy)} A ${f(r)} ${f(r)} 0 0 ${side > 0 ? 0 : 1} ${f(r)} ${f(cy)} Z" fill="#1a1a1a"/>`;
+        } else if (el.style === 'quarter_engaged') {
+          const r = s * 1.05, cy = side * 2;
+          const x1 = fx * r, y1 = cy, x2 = 0, y2 = cy + side * r;
+          const swFlag = (side * fx > 0) ? 1 : 0;
+          shape = `<path d="M 0 ${f(cy)} L ${f(x1)} ${f(y1)} A ${f(r)} ${f(r)} 0 0 ${swFlag} ${f(x2)} ${f(y2)} Z" fill="#1a1a1a"/>`;
+        } else if (el.style === 'buttress') {
+          const pw = s * 1.2, ph = s * 1.95, py = side > 0 ? 1 : -1 - ph;
+          shape = `<rect x="${f(-pw/2)}" y="${f(py)}" width="${f(pw)}" height="${f(ph)}" fill="#1a1a1a"/>`;
         } else {
           const pw = s * 1.4, ph = s * 0.85, py = side > 0 ? 1 : -1 - ph;
           shape = `<rect x="${f(-pw/2)}" y="${f(py)}" width="${f(pw)}" height="${f(ph)}" fill="#1a1a1a"/>`;
@@ -2553,6 +2862,7 @@
         <div class="btn-group">
           <button class="top-btn" id="btnUndo">↩</button>
           <button class="top-btn" id="btnRedo">↪</button>
+          <button class="top-btn" id="btnPredraw" title="Tableau de mesures & pré-dessin">📐 Pré-dessin</button>
           <button class="top-btn grid-lock ${forceGrid?'active':''}" id="btnForceGrid" title="Forcer le tracé sur le quadrillage principal">⊞ Grille</button>
           <button class="top-btn danger" id="btnClear">Effacer</button>
         </div>
@@ -2576,6 +2886,7 @@
           <button class="top-btn ${snapMode?'active':''}" id="btnSnap">${snapMode?'Schéma':'Terrain'}</button>
           <button class="top-btn grid-lock ${forceGrid?'active':''}" id="btnForceGrid" title="Forcer le tracé sur le quadrillage principal">⊞ Grille</button>
           <button class="top-btn ${symmetryMode?'active':''}" id="btnSym">Symétrie</button>
+          <button class="top-btn" id="btnPredraw" title="Tableau de mesures & pré-dessin">📐</button>
           <button class="top-btn" id="btnHelpTop" title="Aide : détail de toutes les formes" style="font-weight:800; padding:0 9px;">?</button>
         </div>
         <button class="top-btn primary" id="btnNextStep">Fusion →</button>
@@ -2608,8 +2919,10 @@
           <button class="sub-btn ${vaultMode==='arch'?'active':''}" data-vm="arch">Arc (---)</button>
           <button class="sub-btn ${vaultMode==='rect'?'active':''}" data-vm="rect">Voûte droite</button>
           <button class="sub-btn ${vaultMode==='radial'?'active':''}" data-vm="radial">Tournante</button>
+          <button class="sub-btn ${vaultOculus?'active':''}" id="btnVaultOculus" title="Clé de voûte avec oculus central">◎ Oculus</button>
         </div>`;
         subBar.querySelectorAll('[data-vm]').forEach(b => b.onclick = () => { vaultMode = b.dataset.vm; updateUI(); });
+        document.getElementById('btnVaultOculus').onclick = () => { vaultOculus = !vaultOculus; updateUI(); };
       } else if (!scaleOpen && currentTool === 'pier') {
         const diamM = toMeters(pierSize * 2).toFixed(1);
         const baseLabels = { none: 'Aucun', contour: 'Contour', square: 'Carré', octagonal: 'Octo', spurs: 'Griffes' };
@@ -2647,9 +2960,11 @@
         document.getElementById('btnPierPlus').onclick = () => { pierSize = Math.min(26, pierSize + 1.5); updateUI(); };
       } else if (!scaleOpen && currentTool === 'baie') {
         const bwM = toMeters(baieSize).toFixed(1);
+        const isPortail = baieStyle === 'portail' || baieStyle === 'portail_trumeau' || baieStyle === 'portail_carre';
         const baieOpts = [
           ['double', 'Double ébr.'], ['splay', 'Ébr. simple'], ['colonnettes', 'Colonnettes'],
-          ['geminee', 'Géminée'], ['portail', 'Portail'], ['feuillure', 'Feuillure'],
+          ['geminee', 'Géminée'], ['portail', 'Portail'], ['portail_trumeau', 'Portail trumeau'],
+          ['portail_carre', 'Portail carré'], ['feuillure', 'Feuillure'],
           ['lancette', 'Lancette'], ['dissymetrique', 'Dissym.'], ['custom', 'Perso']
         ];
         subBar.innerHTML = `
@@ -2660,6 +2975,11 @@
             <button class="sub-btn" id="btnHelpBaie" title="Détail des profils de baies" style="font-weight:800;">?</button>
             <button class="sub-btn" id="btnDrawBaie" title="Dessiner une baie personnalisée">✏️</button>
             <button class="sub-btn ${baieFlip===-1?'active':''}" id="btnFlipBaie" title="Inverser le sens intérieur/extérieur">⇄ Sens</button>
+            ${isPortail ? `<div class="size-stepper" title="Nombre de voussures">
+              <button id="btnVoussMinus">−</button>
+              <span style="min-width:52px;">${baieVoussures} vouss.</span>
+              <button id="btnVoussPlus">+</button>
+            </div>` : ''}
             <div class="size-stepper" title="Largeur de la baie">
               <button id="btnBaieMinus">−</button>
               <span>${bwM} m</span>
@@ -2673,18 +2993,31 @@
         document.getElementById('btnFlipBaie').onclick = () => { baieFlip *= -1; updateUI(); showToast(baieFlip === 1 ? 'Sens par défaut : normal' : 'Sens par défaut : inversé'); };
         document.getElementById('btnBaieMinus').onclick = () => { baieSize = Math.max(8, baieSize - 2); updateUI(); };
         document.getElementById('btnBaiePlus').onclick = () => { baieSize = Math.min(50, baieSize + 2); updateUI(); };
+        const bvm = document.getElementById('btnVoussMinus'), bvp = document.getElementById('btnVoussPlus');
+        if (bvm) bvm.onclick = () => { baieVoussures = Math.max(1, baieVoussures - 1); updateUI(); };
+        if (bvp) bvp.onclick = () => { baieVoussures = Math.min(5, baieVoussures + 1); updateUI(); };
       } else if (!scaleOpen && currentTool === 'ornament') {
         const osM = toMeters(ornamentSize * 2).toFixed(1);
-        subBar.innerHTML = `<div class="sub-row">
-          <button class="sub-btn ${ornamentStyle==='pilaster'?'active':''}" data-os="pilaster">Pilastre</button>
-          <button class="sub-btn ${ornamentStyle==='engaged'?'active':''}" data-os="engaged">Col. engagée</button>
-          <div class="size-stepper" title="Taille de l'ornement">
-            <button id="btnOrnMinus">−</button>
-            <span>${osM} m</span>
-            <button id="btnOrnPlus">+</button>
+        subBar.innerHTML = `
+          <div class="sub-row">
+            <button class="sub-btn ${ornamentStyle==='pilaster'?'active':''}" data-os="pilaster">Pilastre</button>
+            <button class="sub-btn ${ornamentStyle==='engaged'?'active':''}" data-os="engaged">Col. engagée</button>
+            <button class="sub-btn ${ornamentStyle==='quarter_engaged'?'active':''}" data-os="quarter_engaged">Quart col.</button>
+            <button class="sub-btn ${ornamentStyle==='buttress'?'active':''}" data-os="buttress">Contrefort</button>
           </div>
-        </div>`;
+          <div class="sub-row">
+            <button class="sub-btn" id="btnHelpOrn" title="Détail des ornements" style="font-weight:800;">?</button>
+            <button class="sub-btn ${ornamentFlip===-1?'active':''}" id="btnFlipOrn" title="Inverser le sens intérieur/extérieur">⇄ Sens</button>
+            <div class="size-stepper" title="Taille de l'ornement">
+              <button id="btnOrnMinus">−</button>
+              <span>${osM} m</span>
+              <button id="btnOrnPlus">+</button>
+            </div>
+          </div>
+        `;
         subBar.querySelectorAll('[data-os]').forEach(b => b.onclick = () => { ornamentStyle = b.dataset.os; updateUI(); });
+        document.getElementById('btnHelpOrn').onclick = () => openHelpModal('other');
+        document.getElementById('btnFlipOrn').onclick = () => { ornamentFlip *= -1; updateUI(); showToast(ornamentFlip === 1 ? 'Sens ornement : normal' : 'Sens ornement : inversé'); };
         document.getElementById('btnOrnMinus').onclick = () => { ornamentSize = Math.max(3, ornamentSize - 1.5); updateUI(); };
         document.getElementById('btnOrnPlus').onclick = () => { ornamentSize = Math.min(20, ornamentSize + 1.5); updateUI(); };
       } else subBar.innerHTML = '';
@@ -2767,6 +3100,8 @@
     const bUndo = document.getElementById('btnUndo');
     const bRedo = document.getElementById('btnRedo');
     const bClear = document.getElementById('btnClear');
+    const bPredraw = document.getElementById('btnPredraw');
+    if (bPredraw) bPredraw.onclick = openPredrawModal;
     const bForceGrid = document.getElementById('btnForceGrid');
     if (bForceGrid) bForceGrid.onclick = () => {
       forceGrid = !forceGrid;
@@ -3116,7 +3451,9 @@
         { kind: 'baie', style: 'splay', name: 'Ébrasement simple', desc: 'Ébrasement marqué d\'un seul côté (touche la baie ou ⇄ Sens pour l\'inverser).' },
         { kind: 'baie', style: 'colonnettes', name: 'Baie à colonnettes', desc: 'Ébrasement associé à deux colonnettes logées dans les ressauts d\'angle.' },
         { kind: 'baie', style: 'geminee', name: 'Baie géminée (meneau)', desc: 'Double ébrasement divisé en deux lancettes par un meneau central.' },
-        { kind: 'baie', style: 'portail', name: 'Portail à ressauts', desc: 'Ébrasements en escalier à colonnettes correspondant aux voussures (sans vitrage).' },
+        { kind: 'baie', style: 'portail', name: 'Portail à voussures', desc: 'Ébrasements en escalier avec nombre de voussures et colonnettes réglable (1 à 5).' },
+        { kind: 'baie', style: 'portail_trumeau', name: 'Portail à trumeau', desc: 'Portail à voussures et colonnettes divisé par un pilier central (trumeau).' },
+        { kind: 'baie', style: 'portail_carre', name: 'Portail carré', desc: 'Portail à ressauts droits à angles vifs (sans colonnettes), nombre de ressauts réglable.' },
         { kind: 'baie', style: 'feuillure', name: 'Baie à feuillure', desc: 'Ébrasement intérieur combiné à un retrait droit à angle vif côté extérieur.' },
         { kind: 'baie', style: 'lancette', name: 'Lancette étroite', desc: 'Fente de jour très étroite à fort ébrasement intérieur (roman, cryptes, tours).' },
         { kind: 'baie', style: 'dissymetrique', name: 'Ébrasement dissymétrique', desc: 'Un tableau quasi droit et l\'autre fortement biaisé (reprises ou éclairage d\'autel).' },
@@ -3128,9 +3465,12 @@
       title: 'Ornements & Arcs / Voûtes',
       items: [
         { kind: 'ornament', style: 'pilaster', name: 'Pilastre', desc: 'Saillie rectangulaire plaquée contre la face intérieure ou extérieure d\'un mur.' },
-        { kind: 'ornament', style: 'engaged', name: 'Colonne engagée', desc: 'Demi-colonne saillante adossée à un mur ou à une abside.' },
+        { kind: 'ornament', style: 'engaged', name: 'Colonne engagée', desc: 'Demi-colonne saillante adossée à un mur (touche pour inverser le sens).' },
+        { kind: 'ornament', style: 'quarter_engaged', name: 'Quart de colonne engagée', desc: 'Quart de colonne (90°) pour les angles rentrants (touche pour pivoter).' },
+        { kind: 'ornament', style: 'buttress', name: 'Contrefort', desc: 'Saillie rectangulaire profonde renforçant extérieurement un mur ou une abside.' },
         { kind: 'vault', mode: 'arch', name: 'Arc (---)', desc: 'Simple trait en pointillés reliant deux supports (arc doubleau ou grande arcade).' },
         { kind: 'vault', mode: 'rect', name: 'Voûte droite', desc: 'Travée rectangulaire en pointillés avec croisée d\'ogives ou d\'arêtes.' },
+        { kind: 'vault', mode: 'oculus', name: 'Clé de voûte avec oculus', desc: 'Active ◎ Oculus dans Arc/Voûte pour marquer un oculus circulaire au centre de la travée.' },
         { kind: 'vault', mode: 'radial', name: 'Voûte tournante', desc: 'Travée courbe trapézoïdale calée sur le centre de l\'abside (déambulatoire).' }
       ]
     }
@@ -3200,7 +3540,7 @@
         g.stroke();
       });
       g.fillStyle = '#1a1a1a';
-      bd.dots.forEach(d => { g.beginPath(); g.arc(d.x, d.y, d.r, 0, Math.PI * 2); g.fill(); });
+      bd.dots.forEach(d => { if (d.square) g.fillRect(d.x - d.r, d.y - d.r, d.r * 2, d.r * 2); else { g.beginPath(); g.arc(d.x, d.y, d.r, 0, Math.PI * 2); g.fill(); } });
       g.restore();
     } else if (item.kind === 'ornament') {
       g.strokeStyle = '#1a1a1a'; g.lineWidth = 6;
@@ -3208,6 +3548,10 @@
       g.fillStyle = '#1a1a1a';
       if (item.style === 'engaged') {
         g.beginPath(); g.arc(25, 25, 9, Math.PI, Math.PI * 2, false); g.closePath(); g.fill();
+      } else if (item.style === 'quarter_engaged') {
+        g.beginPath(); g.moveTo(25, 25); g.arc(25, 25, 11, Math.PI * 1.5, Math.PI * 2, false); g.closePath(); g.fill();
+      } else if (item.style === 'buttress') {
+        g.fillRect(19, 10, 12, 16);
       } else {
         g.fillRect(17, 17, 16, 9);
       }
@@ -3215,9 +3559,15 @@
       g.strokeStyle = '#52525b'; g.lineWidth = 1.6; g.setLineDash([3.5, 3]);
       if (item.mode === 'arch') {
         g.beginPath(); g.moveTo(8, 25); g.lineTo(42, 25); g.stroke();
-      } else if (item.mode === 'rect') {
+      } else if (item.mode === 'rect' || item.mode === 'oculus') {
         g.strokeRect(10, 10, 30, 30);
         g.beginPath(); g.moveTo(10, 10); g.lineTo(40, 40); g.moveTo(40, 10); g.lineTo(10, 40); g.stroke();
+        if (item.mode === 'oculus') {
+          g.setLineDash([]); g.fillStyle = '#f8f6f1';
+          g.beginPath(); g.arc(25, 25, 6, 0, Math.PI * 2); g.fill();
+          g.strokeStyle = '#3f3f46'; g.lineWidth = 1.4; g.stroke();
+          g.beginPath(); g.arc(25, 25, 3, 0, Math.PI * 2); g.stroke();
+        }
       } else {
         const rv = { cx: 25, cy: 48, r1: 18, r2: 38, a1: -Math.PI * 0.72, a2: -Math.PI * 0.28 };
         const [p1, p2, p3, p4] = getRadialVaultCorners(rv);
@@ -3275,6 +3625,234 @@
   });
   document.getElementById('helpClose').onclick = () => helpModal.classList.remove('open');
   helpModal.addEventListener('click', e => { if (e.target === helpModal) helpModal.classList.remove('open'); });
+
+  // --- PRÉ-DESSIN PARAMÉTRIQUE & ÉCHELLE INITIALE OPTIMISÉE ---
+  const predrawModal = document.getElementById('predrawModal');
+  const pdIds = ['pdGridM', 'pdNefL', 'pdNefW', 'pdNefBays', 'pdAisles', 'pdAisleW', 'pdTransW', 'pdTransD', 'pdTransAbs', 'pdChevetL', 'pdChevetW', 'pdChevetType', 'pdChapels'];
+
+  function computeOptimalGridMeters(totalLenM) {
+    // Vise ~16 à 22 carreaux sur la longueur totale pour une grille confortable
+    const raw = totalLenM / 18;
+    const steps = [0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 10];
+    for (const st of steps) {
+      if (st >= raw) return st;
+    }
+    return 10;
+  }
+
+  function updatePredrawSummary() {
+    const nefL = Math.max(0, parseFloat(document.getElementById('pdNefL').value) || 0);
+    const transD = Math.max(0, parseFloat(document.getElementById('pdTransD').value) || 0);
+    const chevL = Math.max(0, parseFloat(document.getElementById('pdChevetL').value) || 0);
+    const chevW = Math.max(2, parseFloat(document.getElementById('pdChevetW').value) || 8);
+    const totalLen = nefL + transD + chevL + chevW / 2;
+    const optGrid = computeOptimalGridMeters(totalLen);
+    document.getElementById('pdTotalLen').textContent = totalLen.toFixed(1);
+    document.getElementById('pdOptGrid').textContent = optGrid.toFixed(1);
+    if (document.getElementById('pdAutoGrid').checked) {
+      document.getElementById('pdGridM').value = optGrid;
+    }
+  }
+
+  function openPredrawModal() {
+    document.getElementById('pdGridM').value = metersPerGrid;
+    updatePredrawSummary();
+    predrawModal.classList.add('open');
+  }
+
+  pdIds.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', updatePredrawSummary);
+  });
+  document.getElementById('pdAutoGrid').addEventListener('change', updatePredrawSummary);
+  document.getElementById('predrawClose').onclick = () => predrawModal.classList.remove('open');
+  document.getElementById('predrawCancel').onclick = () => predrawModal.classList.remove('open');
+  predrawModal.addEventListener('click', e => { if (e.target === predrawModal) predrawModal.classList.remove('open'); });
+
+  document.getElementById('predrawScaleOnly').onclick = () => {
+    const gm = parseFloat(document.getElementById('pdGridM').value);
+    if (gm >= 0.2) {
+      metersPerGrid = gm;
+      persistLocal();
+      render();
+      showToast(`Échelle initiale : 1 carreau = ${gm} m`);
+    }
+    predrawModal.classList.remove('open');
+  };
+
+  function fitViewToElements() {
+    const bb = computeBBox(elements);
+    if (!bb) return;
+    const rect = canvas.getBoundingClientRect();
+    const pad = 60;
+    const scX = (rect.width - pad * 2) / Math.max(1, bb.w);
+    const scY = (rect.height - pad * 2) / Math.max(1, bb.h);
+    view.scale = Math.max(0.28, Math.min(2.2, Math.min(scX, scY)));
+    view.x = rect.width / 2 - ((bb.minX + bb.maxX) / 2) * view.scale;
+    view.y = rect.height / 2 - ((bb.minY + bb.maxY) / 2) * view.scale;
+  }
+
+  document.getElementById('predrawGenerate').onclick = () => {
+    if (elements.length > 0 && !confirm("Remplacer le plan actuel par ce pré-dessin ?")) return;
+
+    const gm = Math.max(0.2, parseFloat(document.getElementById('pdGridM').value) || 2);
+    metersPerGrid = gm;
+    const ppm = GRID_SIZE / metersPerGrid;
+    const m = v => v * ppm;
+
+    const nefL = Math.max(4, parseFloat(document.getElementById('pdNefL').value) || 20);
+    const nefW = Math.max(3, parseFloat(document.getElementById('pdNefW').value) || 8);
+    const nefBays = Math.max(1, Math.min(14, parseInt(document.getElementById('pdNefBays').value) || 4));
+    const aisles = parseInt(document.getElementById('pdAisles').value) || 0;
+    const aisleW = Math.max(2, parseFloat(document.getElementById('pdAisleW').value) || 4);
+    const transW = Math.max(0, parseFloat(document.getElementById('pdTransW').value) || 0);
+    const transD = Math.max(0, parseFloat(document.getElementById('pdTransD').value) || 0);
+    const transAbs = Math.max(0, Math.min(2, parseInt(document.getElementById('pdTransAbs').value) || 0));
+    const chevL = Math.max(0, parseFloat(document.getElementById('pdChevetL').value) || 6);
+    const chevW = Math.max(3, parseFloat(document.getElementById('pdChevetW').value) || nefW);
+    const chevType = document.getElementById('pdChevetType').value;
+    const chapels = Math.max(0, Math.min(5, parseInt(document.getElementById('pdChapels').value) || 0));
+
+    elements = [];
+    selectedIds.clear();
+
+    const addW = (x1, y1, x2, y2, zone, style = 'solid') =>
+      elements.push({ id: genId(), type: 'wall', x1, y1, x2, y2, style, zone });
+    const addV = (x1, y1, x2, y2, zone) =>
+      elements.push({ id: genId(), type: 'vault', mode: 'rect', x1, y1, x2, y2, oculus: false, zone });
+    const addP = (x, y, zone, size = 6.5) =>
+      elements.push({ id: genId(), type: 'pier', x, y, style: 'round', base: 'none', size, zone });
+
+    const xTransW = 0;
+    const xTransE = m(transD);
+    const xNefW = -m(nefL);
+    const halfNef = m(nefW / 2);
+    const totalHalfNef = halfNef + aisles * m(aisleW);
+
+    // 1. NEF (murs extérieurs, façade ouest, travées et piles)
+    addW(xNefW, -totalHalfNef, xTransW, -totalHalfNef, 'nef');
+    addW(xNefW, totalHalfNef, xTransW, totalHalfNef, 'nef');
+    addW(xNefW, -totalHalfNef, xNefW, totalHalfNef, 'nef');
+
+    const bayLen = m(nefL / nefBays);
+    for (let i = 0; i < nefBays; i++) {
+      const bx1 = xNefW + i * bayLen, bx2 = bx1 + bayLen;
+      addV(bx1, -halfNef, bx2, halfNef, 'nef');
+      for (let a = 1; a <= aisles; a++) {
+        const yIn = halfNef + (a - 1) * m(aisleW);
+        const yOut = halfNef + a * m(aisleW);
+        addV(bx1, -yOut, bx2, -yIn, 'nef');
+        addV(bx1, yIn, bx2, yOut, 'nef');
+      }
+      if (i > 0 && aisles > 0) {
+        for (let a = 0; a < aisles; a++) {
+          const yp = halfNef + a * m(aisleW);
+          addP(bx1, -yp, 'nef');
+          addP(bx1, yp, 'nef');
+        }
+      }
+    }
+
+    // 2. TRANSEPT (si transW > 0 et transD > 0)
+    const halfTrans = transW > 0 ? Math.max(totalHalfNef, m(transW / 2)) : totalHalfNef;
+    if (transD > 0 && transW > 0) {
+      // Murs ouest des bras du transept
+      if (halfTrans > totalHalfNef + 1) {
+        addW(xTransW, -totalHalfNef, xTransW, -halfTrans, 'transept');
+        addW(xTransW, totalHalfNef, xTransW, halfTrans, 'transept');
+      }
+      // Pignons nord et sud
+      addW(xTransW, -halfTrans, xTransE, -halfTrans, 'transept');
+      addW(xTransW, halfTrans, xTransE, halfTrans, 'transept');
+
+      const halfChevOuter = m(chevW / 2) + (chevType === 'ambulatory' ? m(aisleW) : 0);
+      if (halfTrans > halfChevOuter + 1) {
+        addW(xTransE, -halfTrans, xTransE, -halfChevOuter, 'transept');
+        addW(xTransE, halfChevOuter, xTransE, halfTrans, 'transept');
+      }
+      // Voûte de la croisée + bras
+      addV(xTransW, -halfNef, xTransE, halfNef, 'transept');
+      if (halfTrans > halfNef + 5) {
+        addV(xTransW, -halfTrans, xTransE, -halfNef, 'transept');
+        addV(xTransW, halfNef, xTransE, halfTrans, 'transept');
+      }
+      // 4 piles de la croisée
+      addP(xTransW, -halfNef, 'transept', 7.5);
+      addP(xTransW, halfNef, 'transept', 7.5);
+      addP(xTransE, -halfNef, 'transept', 7.5);
+      addP(xTransE, halfNef, 'transept', 7.5);
+
+      // Absidioles orientées sur les bras du transept
+      if (transAbs > 0 && halfTrans > halfChevOuter + 14) {
+        const armAvail = halfTrans - halfChevOuter;
+        const absR = Math.min(armAvail / (transAbs * 2.4), m(transD) * 0.36);
+        for (let k = 0; k < transAbs; k++) {
+          const cyAbs = halfChevOuter + armAvail * ((k + 0.5) / transAbs);
+          [-1, 1].forEach(sign => {
+            const cy = sign * cyAbs;
+            elements.push({
+              id: genId(), type: 'arc',
+              x1: xTransE, y1: cy - absR, x2: xTransE, y2: cy + absR,
+              cx: xTransE, cy, rx: absR, ry: absR, a1: -Math.PI / 2, a2: Math.PI / 2,
+              style: 'solid', zone: 'transept'
+            });
+          });
+        }
+      }
+    }
+
+    // 3. CHEVET (chœur droit + abside ou déambulatoire + chapelles rayonnantes)
+    const xChevStart = transD > 0 ? xTransE : xTransW;
+    const xChevEnd = xChevStart + m(chevL);
+    const halfChev = m(chevW / 2);
+    const ambW = chevType === 'ambulatory' ? m(aisleW) : 0;
+    const outerR = halfChev + ambW;
+
+    if (chevL > 0) {
+      addW(xChevStart, -outerR, xChevEnd, -outerR, 'chevet');
+      addW(xChevStart, outerR, xChevEnd, outerR, 'chevet');
+      addV(xChevStart, -halfChev, xChevEnd, halfChev, 'chevet');
+      if (ambW > 0) {
+        addV(xChevStart, -outerR, xChevEnd, -halfChev, 'chevet');
+        addV(xChevStart, halfChev, xChevEnd, outerR, 'chevet');
+      }
+    }
+
+    // Abside extérieure
+    elements.push({
+      id: genId(), type: 'arc',
+      x1: xChevEnd, y1: -outerR, x2: xChevEnd, y2: outerR,
+      cx: xChevEnd, cy: 0, rx: outerR, ry: outerR, a1: -Math.PI / 2, a2: Math.PI / 2,
+      style: 'solid', zone: 'chevet'
+    });
+
+    // Colonnes du rond-point si déambulatoire
+    if (ambW > 0) {
+      const nCols = 5;
+      for (let i = 0; i < nCols; i++) {
+        const a = -Math.PI * 0.42 + (i / (nCols - 1)) * (Math.PI * 0.84);
+        addP(xChevEnd + Math.cos(a) * halfChev, Math.sin(a) * halfChev, 'chevet', 5.5);
+      }
+    }
+
+    // Chapelles rayonnantes
+    if (chapels > 0) {
+      const chapDepth = Math.max(outerR * 0.55, m(3.5));
+      for (let i = 0; i < chapels; i++) {
+        const a = chapels === 1 ? 0 : (-Math.PI * 0.36 + (i / (chapels - 1)) * (Math.PI * 0.72));
+        const pStart = { x: xChevEnd + Math.cos(a) * outerR, y: Math.sin(a) * outerR };
+        const pEnd = { x: xChevEnd + Math.cos(a) * (outerR + chapDepth), y: Math.sin(a) * (outerR + chapDepth) };
+        const parts = buildRadiatingChapel(pStart, pEnd, { cx: xChevEnd, cy: 0, r: outerR });
+        parts.forEach(p => elements.push(p));
+      }
+    }
+
+    saveHistory();
+    predrawModal.classList.remove('open');
+    fitViewToElements();
+    setStep(2);
+    showToast(`Pré-dessin généré (1 carreau = ${metersPerGrid} m)`);
+  };
 
   loadLocal();
   updateUI();
