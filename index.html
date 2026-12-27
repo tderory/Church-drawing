@@ -200,9 +200,20 @@
     gap: 2px; cursor: pointer; color: var(--muted); padding: 4px 4px; min-width: 56px;
   }
   #shapeCanvas {
-    width: 240px; height: 240px; display: block; margin: 0 auto 12px;
+    width: 240px; height: 240px; display: block; margin: 0 auto 10px;
     background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
     touch-action: none; cursor: crosshair;
+  }
+  .shape-tools {
+    display: flex; gap: 4px; justify-content: center; margin-bottom: 8px; flex-wrap: wrap;
+  }
+  .shape-tool-btn {
+    height: 30px; padding: 0 8px; border-radius: 7px;
+    border: 1px solid var(--border); background: #fff; color: var(--text);
+    font-size: 11.5px; font-weight: 600; cursor: pointer;
+  }
+  .shape-tool-btn.active {
+    background: var(--accent-bg); border-color: var(--accent); color: var(--accent);
   }
   .tool-btn svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 2; }
   .tool-btn span { font-size: 10px; font-weight: 600; white-space: nowrap; }
@@ -315,12 +326,21 @@
   </div>
 
   <div class="modal-backdrop" id="shapeModal">
-    <div class="modal" style="max-width:300px;">
+    <div class="modal" style="max-width:310px;">
       <h3 id="shapeModalTitle">Dessiner une forme</h3>
-      <p id="shapeModalDesc" style="margin:0 0 8px; font-size:11.5px; color:var(--muted);">Trace au doigt dans le cadre (centré sur la croix).</p>
+      <p id="shapeModalDesc" style="margin:0 0 8px; font-size:11.5px; color:var(--muted);">Trace dans le cadre (aimanté sur la grille).</p>
+      <div class="shape-tools" id="shapeTools">
+        <button class="shape-tool-btn active" data-st="line">Trait</button>
+        <button class="shape-tool-btn" data-st="circle">Cercle</button>
+        <button class="shape-tool-btn" data-st="semi">½ Cercle</button>
+        <button class="shape-tool-btn" data-st="free">Libre</button>
+      </div>
       <canvas id="shapeCanvas" width="240" height="240"></canvas>
       <div class="modal-actions" style="justify-content:space-between;">
-        <button class="top-btn danger" id="shapeClear">Effacer</button>
+        <div style="display:flex; gap:4px;">
+          <button class="top-btn" id="shapeUndo" title="Annuler le dernier trait">↩</button>
+          <button class="top-btn danger" id="shapeClear">Effacer</button>
+        </div>
         <div style="display:flex; gap:6px;">
           <button class="top-btn" id="shapeCancel">Annuler</button>
           <button class="top-btn primary" id="shapeSave">Valider</button>
@@ -1726,15 +1746,20 @@
     else if (el.type === 'baie') {
       const w = el.size || 18;
       const hw = w / 2;
-      const wallH = 10;
+      const wallH = 9;
       ctx.translate(el.x, el.y);
       ctx.rotate(el.angle || 0);
       // Évidement visuel du mur
       ctx.fillStyle = '#f8f6f1';
       ctx.fillRect(-hw, -wallH / 2, w, wallH);
       ctx.strokeStyle = '#1a1a1a';
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.0;
       ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      // Deux traits fins marquant les parements du mur
+      ctx.beginPath();
+      ctx.moveTo(-hw, -3.5); ctx.lineTo(hw, -3.5);
+      ctx.moveTo(-hw, 3.5);  ctx.lineTo(hw, 3.5);
+      ctx.stroke();
       if (el.style === 'custom' && el.strokes && el.strokes.length) {
         el.strokes.forEach(st => {
           if (st.length < 2) return;
@@ -1747,15 +1772,15 @@
         const side = el.side || 1;
         // Ébrasement simple
         ctx.beginPath();
-        ctx.moveTo(-hw, -side * 4); ctx.lineTo(-hw * 0.45, side * 4);
-        ctx.moveTo(hw, -side * 4);  ctx.lineTo(hw * 0.45, side * 4);
-        ctx.moveTo(-hw * 0.45, side * 4); ctx.lineTo(hw * 0.45, side * 4);
+        ctx.moveTo(-hw, -side * 3.5); ctx.lineTo(-hw * 0.45, side * 3.5);
+        ctx.moveTo(hw, -side * 3.5);  ctx.lineTo(hw * 0.45, side * 3.5);
+        ctx.moveTo(-hw * 0.45, side * 3.5); ctx.lineTo(hw * 0.45, side * 3.5);
         ctx.stroke();
       } else {
         // Double ébrasement
         ctx.beginPath();
-        ctx.moveTo(-hw, -4.5); ctx.lineTo(-hw * 0.4, 0); ctx.lineTo(-hw, 4.5);
-        ctx.moveTo(hw, -4.5);  ctx.lineTo(hw * 0.4, 0);  ctx.lineTo(hw, 4.5);
+        ctx.moveTo(-hw, -3.5); ctx.lineTo(-hw * 0.4, 0); ctx.lineTo(-hw, 3.5);
+        ctx.moveTo(hw, -3.5);  ctx.lineTo(hw * 0.4, 0);  ctx.lineTo(hw, 3.5);
         ctx.moveTo(-hw * 0.4, 0); ctx.lineTo(hw * 0.4, 0);
         ctx.stroke();
       }
@@ -1995,17 +2020,19 @@
         }
       } else if (el.type === 'baie') {
         const w = el.size || 18, hw = w / 2, deg = ((el.angle || 0) * 180 / Math.PI);
-        let inner = `<rect x="${f(-hw)}" y="-5" width="${f(w)}" height="10" fill="#ffffff"/>`;
+        let inner = `<rect x="${f(-hw)}" y="-4.5" width="${f(w)}" height="9" fill="#ffffff"/>`;
+        inner += `<line x1="${f(-hw)}" y1="-3.5" x2="${f(hw)}" y2="-3.5" stroke="#1a1a1a" stroke-width="1"/>`;
+        inner += `<line x1="${f(-hw)}" y1="3.5" x2="${f(hw)}" y2="3.5" stroke="#1a1a1a" stroke-width="1"/>`;
         if (el.style === 'custom' && el.strokes && el.strokes.length) {
           const d = el.strokes.filter(st => st.length >= 2).map(st =>
             `M ${f(st[0].x * hw)} ${f(st[0].y * hw)} ` + st.slice(1).map(pt => `L ${f(pt.x * hw)} ${f(pt.y * hw)}`).join(' ')
           ).join(' ');
-          inner += `<path d="${d}" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+          inner += `<path d="${d}" fill="none" stroke="#1a1a1a" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>`;
         } else if (el.style === 'splay') {
           const side = el.side || 1;
-          inner += `<path d="M ${f(-hw)} ${f(-side*4)} L ${f(-hw*0.45)} ${f(side*4)} L ${f(hw*0.45)} ${f(side*4)} L ${f(hw)} ${f(-side*4)}" fill="none" stroke="#1a1a1a" stroke-width="1.6"/>`;
+          inner += `<path d="M ${f(-hw)} ${f(-side*3.5)} L ${f(-hw*0.45)} ${f(side*3.5)} L ${f(hw*0.45)} ${f(side*3.5)} L ${f(hw)} ${f(-side*3.5)}" fill="none" stroke="#1a1a1a" stroke-width="1"/>`;
         } else {
-          inner += `<path d="M ${f(-hw)} -4.5 L ${f(-hw*0.4)} 0 L ${f(-hw)} 4.5 M ${f(hw)} -4.5 L ${f(hw*0.4)} 0 L ${f(hw)} 4.5 M ${f(-hw*0.4)} 0 L ${f(hw*0.4)} 0" fill="none" stroke="#1a1a1a" stroke-width="1.6"/>`;
+          inner += `<path d="M ${f(-hw)} -3.5 L ${f(-hw*0.4)} 0 L ${f(-hw)} 3.5 M ${f(hw)} -3.5 L ${f(hw*0.4)} 0 L ${f(hw)} 3.5 M ${f(-hw*0.4)} 0 L ${f(hw*0.4)} 0" fill="none" stroke="#1a1a1a" stroke-width="1"/>`;
         }
         gBaies += `  <g transform="translate(${f(el.x)},${f(el.y)}) rotate(${f(deg)})">${inner}</g>\n`;
       } else if (el.type === 'ornament') {
@@ -2344,36 +2371,109 @@
     render();
   };
 
-  // --- ÉDITEUR DE FORMES PERSONNALISÉES (PILES & BAIES) ---
+  // --- ÉDITEUR DE FORMES PERSONNALISÉES (TRAIT, CERCLE, DEMI-CERCLE, LIBRE) ---
   const shapeModal = document.getElementById('shapeModal');
   const shapeCanvas = document.getElementById('shapeCanvas');
   const sCtx = shapeCanvas.getContext('2d');
   let shapeTarget = 'pier'; // 'pier' | 'baie'
+  let shapeTool = 'line';   // 'line' | 'circle' | 'semi' | 'free'
   let tempStrokes = [];
   let isDrawingShape = false;
+  let shapeStart = null;
+  let shapeCurr = null;
+
+  function snapShapePt(pt, anchor = null) {
+    if (shapeTool === 'free') return pt;
+    const stepG = 0.1; // grille de 10px sur 240px
+    let x = Math.round(pt.x / stepG) * stepG;
+    let y = Math.round(pt.y / stepG) * stepG;
+    if (anchor && shapeTool === 'line') {
+      const dx = pt.x - anchor.x, dy = pt.y - anchor.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 0.05) {
+        const ang = Math.atan2(dy, dx);
+        const sAng = Math.round(ang / (Math.PI / 4)) * (Math.PI / 4);
+        if (Math.abs(ang - sAng) < 0.22) {
+          const sDist = Math.round(dist / stepG) * stepG;
+          x = anchor.x + Math.cos(sAng) * sDist;
+          y = anchor.y + Math.sin(sAng) * sDist;
+        }
+      }
+    }
+    return { x, y };
+  }
+
+  function buildShapePrimitive(tool, p1, p2) {
+    const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+    if (dist < 0.03) return null;
+    if (tool === 'line') return [p1, p2];
+    if (tool === 'circle') {
+      const pts = [];
+      const N = 32;
+      for (let i = 0; i <= N; i++) {
+        const a = (i / N) * Math.PI * 2;
+        pts.push({ x: p1.x + Math.cos(a) * dist, y: p1.y + Math.sin(a) * dist });
+      }
+      return pts;
+    }
+    if (tool === 'semi') {
+      const cx = (p1.x + p2.x) / 2, cy = (p1.y + p2.y) / 2;
+      const r = dist / 2;
+      const aStart = Math.atan2(p1.y - cy, p1.x - cx);
+      const pts = [];
+      const N = 18;
+      for (let i = 0; i <= N; i++) {
+        const a = aStart + (i / N) * Math.PI;
+        pts.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+      }
+      return pts;
+    }
+    return null;
+  }
+
+  function drawShapePolyline(st, color = '#1a1a1a', width = 3.5) {
+    if (!st || st.length < 2) return;
+    sCtx.strokeStyle = color; sCtx.lineWidth = width;
+    sCtx.lineCap = 'round'; sCtx.lineJoin = 'round';
+    sCtx.beginPath();
+    sCtx.moveTo(120 + st[0].x * 100, 120 + st[0].y * 100);
+    for (let i = 1; i < st.length; i++) sCtx.lineTo(120 + st[i].x * 100, 120 + st[i].y * 100);
+    sCtx.stroke();
+  }
 
   function renderShapeCanvas() {
     sCtx.clearRect(0, 0, 240, 240);
-    // Repère central
-    sCtx.strokeStyle = '#e5e0d5'; sCtx.lineWidth = 1;
+    // Grille régulière (20px)
+    sCtx.strokeStyle = '#ece7dc'; sCtx.lineWidth = 1;
+    sCtx.beginPath();
+    for (let g = 20; g < 240; g += 20) {
+      sCtx.moveTo(g, 0); sCtx.lineTo(g, 240);
+      sCtx.moveTo(0, g); sCtx.lineTo(240, g);
+    }
+    sCtx.stroke();
+    // Axes centraux
+    sCtx.strokeStyle = '#d1c9ba'; sCtx.lineWidth = 1.2;
     sCtx.beginPath();
     sCtx.moveTo(120, 0); sCtx.lineTo(120, 240);
     sCtx.moveTo(0, 120); sCtx.lineTo(240, 120);
     sCtx.stroke();
+
     if (shapeTarget === 'baie') {
-      // Ligne horizontale représentant l'axe du mur
-      sCtx.strokeStyle = 'rgba(29, 78, 216, 0.25)'; sCtx.lineWidth = 10;
-      sCtx.beginPath(); sCtx.moveTo(0, 120); sCtx.lineTo(240, 120); sCtx.stroke();
-    }
-    sCtx.strokeStyle = '#1a1a1a'; sCtx.lineWidth = 4;
-    sCtx.lineCap = 'round'; sCtx.lineJoin = 'round';
-    tempStrokes.forEach(st => {
-      if (st.length < 2) return;
+      // Repère des deux parements du mur horizontal
+      sCtx.strokeStyle = 'rgba(29, 78, 216, 0.35)'; sCtx.lineWidth = 1.5;
       sCtx.beginPath();
-      sCtx.moveTo(120 + st[0].x * 100, 120 + st[0].y * 100);
-      for (let i = 1; i < st.length; i++) sCtx.lineTo(120 + st[i].x * 100, 120 + st[i].y * 100);
+      sCtx.moveTo(0, 95); sCtx.lineTo(240, 95);
+      sCtx.moveTo(0, 145); sCtx.lineTo(240, 145);
       sCtx.stroke();
-    });
+    }
+
+    tempStrokes.forEach(st => drawShapePolyline(st, '#1a1a1a', 3.5));
+
+    // Prévisualisation de la forme géométrique en cours
+    if (isDrawingShape && shapeTool !== 'free' && shapeStart && shapeCurr) {
+      const prev = buildShapePrimitive(shapeTool, shapeStart, shapeCurr);
+      if (prev) drawShapePolyline(prev, '#1d4ed8', 3.0);
+    }
   }
 
   function openShapeModal(target) {
@@ -2382,12 +2482,19 @@
       target === 'pier' ? 'Dessiner une pile personnalisée' : 'Dessiner une baie personnalisée';
     document.getElementById('shapeModalDesc').textContent =
       target === 'pier'
-        ? 'Trace au doigt la section de ta pile autour du centre.'
-        : 'Trace ta baie le long du mur bleu horizontal (ébrasements, meneau...).';
+        ? 'Utilise Trait, Cercle ou ½ Cercle pour une pile régulière.'
+        : 'Trace ta baie entre les deux parements bleus du mur.';
     tempStrokes = JSON.parse(JSON.stringify(target === 'pier' ? customPierStrokes : customBaieStrokes));
     shapeModal.classList.add('open');
     renderShapeCanvas();
   }
+
+  document.querySelectorAll('#shapeTools [data-st]').forEach(btn => {
+    btn.onclick = () => {
+      shapeTool = btn.dataset.st;
+      document.querySelectorAll('#shapeTools .shape-tool-btn').forEach(b => b.classList.toggle('active', b === btn));
+    };
+  });
 
   function getShapePt(e) {
     const r = shapeCanvas.getBoundingClientRect();
@@ -2400,22 +2507,44 @@
   shapeCanvas.addEventListener('pointerdown', e => {
     shapeCanvas.setPointerCapture(e.pointerId);
     isDrawingShape = true;
-    tempStrokes.push([getShapePt(e)]);
+    const raw = getShapePt(e);
+    if (shapeTool === 'free') {
+      tempStrokes.push([raw]);
+    } else {
+      shapeStart = snapShapePt(raw);
+      shapeCurr = shapeStart;
+    }
     renderShapeCanvas();
   });
   shapeCanvas.addEventListener('pointermove', e => {
     if (!isDrawingShape) return;
-    const pt = getShapePt(e);
-    const cur = tempStrokes[tempStrokes.length - 1];
-    const last = cur[cur.length - 1];
-    if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) > 0.03) {
-      cur.push(pt);
+    const raw = getShapePt(e);
+    if (shapeTool === 'free') {
+      const cur = tempStrokes[tempStrokes.length - 1];
+      const last = cur[cur.length - 1];
+      if (!last || Math.hypot(raw.x - last.x, raw.y - last.y) > 0.03) {
+        cur.push(raw);
+        renderShapeCanvas();
+      }
+    } else {
+      shapeCurr = snapShapePt(raw, shapeStart);
       renderShapeCanvas();
     }
   });
-  shapeCanvas.addEventListener('pointerup', () => { isDrawingShape = false; });
-  shapeCanvas.addEventListener('pointercancel', () => { isDrawingShape = false; });
+  function endShapeDraw() {
+    if (!isDrawingShape) return;
+    isDrawingShape = false;
+    if (shapeTool !== 'free' && shapeStart && shapeCurr) {
+      const prim = buildShapePrimitive(shapeTool, shapeStart, shapeCurr);
+      if (prim) tempStrokes.push(prim);
+    }
+    shapeStart = null; shapeCurr = null;
+    renderShapeCanvas();
+  }
+  shapeCanvas.addEventListener('pointerup', endShapeDraw);
+  shapeCanvas.addEventListener('pointercancel', endShapeDraw);
 
+  document.getElementById('shapeUndo').onclick = () => { tempStrokes.pop(); renderShapeCanvas(); };
   document.getElementById('shapeClear').onclick = () => { tempStrokes = []; renderShapeCanvas(); };
   document.getElementById('shapeCancel').onclick = () => shapeModal.classList.remove('open');
   document.getElementById('shapeSave').onclick = () => {
