@@ -449,7 +449,7 @@
   let wallStyle = 'solid';
   let arcMode = 'simple'; // 'simple' | 'chapel'
   let vaultMode = 'rect'; // 'rect' | 'radial' | 'arch'
-  let pierStyle = 'round'; // 'round' | 'cross' | 'square' | 'octagonal' | 'cantonnee' | 'cross_engaged' | 'fasciculee' | 'quadrilobee' | 'losangee' | 'ondulee' | 'custom'
+  let pierStyle = 'round'; // 'round' | 'cross' | 'square' | 'square_col' | 'cross_col' | 'octagonal' | 'cantonnee' | 'cross_engaged' | 'fasciculee' | 'quadrilobee' | 'losangee' | 'ondulee' | 'custom'
   let pierBase = 'none';   // 'none' | 'contour' | 'square' | 'octagonal' | 'spurs'
   let pierSize = 7;
   let baieStyle = 'double'; // 'splay' | 'double' | 'custom'
@@ -1807,6 +1807,15 @@
     } else if (st === 'square') {
       const hs = s * 0.88;
       fillRects.push({ x: x - hs, y: y - hs, w: hs * 2, h: hs * 2 });
+    } else if (st === 'square_col') {
+      const hs = s * 0.74, r = s * 0.34;
+      fillRects.push({ x: x - hs, y: y - hs, w: hs * 2, h: hs * 2 });
+      [[hs,0],[-hs,0],[0,hs],[0,-hs]].forEach(([dx, dy]) => fillCircles.push({ cx: x + dx, cy: y + dy, r }));
+    } else if (st === 'cross_col') {
+      const armL = s * 1.15, armW = s * 0.44, d = s * 0.56, r = s * 0.28;
+      fillRects.push({ x: x - armL, y: y - armW, w: armL * 2, h: armW * 2 });
+      fillRects.push({ x: x - armW, y: y - armL, w: armW * 2, h: armL * 2 });
+      [[d,d],[-d,d],[d,-d],[-d,-d]].forEach(([dx, dy]) => fillCircles.push({ cx: x + dx, cy: y + dy, r }));
     } else if (st === 'octagonal') {
       const r = s * 1.06, pts = [];
       for (let i = 0; i < 8; i++) {
@@ -2607,6 +2616,7 @@
         const baseOrder = ['none', 'contour', 'square', 'octagonal', 'spurs'];
         const pierOpts = [
           ['round', 'Colonne'], ['cross', 'Crucif.'], ['square', 'Carré'],
+          ['square_col', 'Carré col.'], ['cross_col', 'Crucif. col.'],
           ['octagonal', 'Octog.'], ['cantonnee', 'Cantonnée'], ['cross_engaged', 'Crucif. eng.'],
           ['fasciculee', 'Fasciculée'], ['quadrilobee', 'Quadrilob.'], ['losangee', 'Losangée'],
           ['ondulee', 'Ondulée'], ['custom', 'Perso']
@@ -3075,6 +3085,8 @@
         { kind: 'pier', style: 'round', name: 'Colonne', desc: 'Support cylindrique simple, typique des nefs romanes, déambulatoires ou gothiques précoces.' },
         { kind: 'pier', style: 'cross', name: 'Cruciforme', desc: 'Pile en croix grecque à arêtes vives, recevant les doubleaux et grandes arcades.' },
         { kind: 'pier', style: 'square', name: 'Carré', desc: 'Pilier quadrangulaire massif, fréquent dans les cryptes, tours ou églises rurales.' },
+        { kind: 'pier', style: 'square_col', name: 'Carrée flanquée de colonnes', desc: 'Noyau carré flanqué de 4 demi-colonnes engagées sur ses faces (roman et gothique précoce).' },
+        { kind: 'pier', style: 'cross_col', name: 'Cruciforme flanquée de colonnes', desc: 'Pile en croix flanquée de 4 colonnettes logées dans les angles rentrants (retombée des ogives).' },
         { kind: 'pier', style: 'octagonal', name: 'Octogonale', desc: 'Section à 8 pans coupés, répandue du gothique rayonnant à la Renaissance.' },
         { kind: 'pier', style: 'cantonnee', name: 'Cantonnée', desc: 'Noyau cylindrique flanqué de 4 colonnettes (gothique classique, type Chartres / Reims).' },
         { kind: 'pier', style: 'cross_engaged', name: 'Cruciforme à col. engagées', desc: 'Pile composée romane : noyau cruciforme avec demi-colonnes engagées sur chaque face.' },
