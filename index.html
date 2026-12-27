@@ -72,10 +72,13 @@
   .btn-group::-webkit-scrollbar { display: none; }
 
   .top-btn {
-    height: 34px; padding: 0 10px; border-radius: 8px;
+    height: 34px; padding: 0 8px; border-radius: 8px;
     border: 1px solid var(--border); background: #fff; color: var(--text);
-    font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 4px;
+    font-size: 11.5px; font-weight: 600; display: flex; align-items: center; gap: 3px;
     cursor: pointer; white-space: nowrap; flex-shrink: 0;
+  }
+  .top-btn.grid-lock.active {
+    background: #ccfbf1; border-color: #0f766e; color: #0f766e;
   }
   .top-btn:active { transform: scale(0.96); }
   .top-btn.active { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); }
@@ -205,12 +208,18 @@
     touch-action: none; cursor: crosshair;
   }
   .shape-tools {
-    display: flex; gap: 4px; justify-content: center; margin-bottom: 8px; flex-wrap: wrap;
+    display: flex; gap: 4px; justify-content: center; margin-bottom: 6px; flex-wrap: nowrap;
+  }
+  .shape-zoom-row {
+    display: flex; gap: 6px; justify-content: center; align-items: center; margin-bottom: 8px;
+  }
+  .shape-zoom-label {
+    font-size: 11.5px; font-weight: 700; color: var(--muted); min-width: 38px; text-align: center;
   }
   .shape-tool-btn {
-    height: 30px; padding: 0 8px; border-radius: 7px;
+    height: 30px; padding: 0 7px; border-radius: 7px;
     border: 1px solid var(--border); background: #fff; color: var(--text);
-    font-size: 11.5px; font-weight: 600; cursor: pointer;
+    font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap;
   }
   .shape-tool-btn.active {
     background: var(--accent-bg); border-color: var(--accent); color: var(--accent);
@@ -333,9 +342,13 @@
         <button class="shape-tool-btn active" data-st="line">Trait</button>
         <button class="shape-tool-btn" data-st="circle">Cercle</button>
         <button class="shape-tool-btn" data-st="semi">½ Cercle</button>
+        <button class="shape-tool-btn" data-st="quarter">¼ Cercle</button>
         <button class="shape-tool-btn" data-st="free">Libre</button>
-        <button class="shape-tool-btn" id="shapeZoomIn" title="Zoomer">＋</button>
+      </div>
+      <div class="shape-zoom-row">
         <button class="shape-tool-btn" id="shapeZoomOut" title="Dézoomer">－</button>
+        <span class="shape-zoom-label" id="shapeZoomLabel">100%</span>
+        <button class="shape-tool-btn" id="shapeZoomIn" title="Zoomer">＋</button>
         <button class="shape-tool-btn" id="shapeZoomReset" title="Recentrer">⌖</button>
       </div>
       <canvas id="shapeCanvas" width="240" height="240"></canvas>
@@ -383,6 +396,7 @@
   let customPierStrokes = [];
   let customBaieStrokes = [];
   let snapMode = true;
+  let forceGrid = false; // Verrouille strictement le tracé sur le quadrillage principal (GRID_SIZE)
   let symmetryMode = true;
 
   // Échelle
@@ -553,7 +567,8 @@
     return best;
   }
 
-  function findWallOrArcAttachment(worldPt, maxDist = 36) {
+  function findWallOrArcAttachment(worldPt, maxDist = 36, sideRefPt = null) {
+    const ref = sideRefPt || worldPt;
     let best = null, bestDist = maxDist / view.scale;
     for (const el of elements) {
       if (el.type === 'wall') {
@@ -562,7 +577,7 @@
           bestDist = cp.dist;
           const angle = Math.atan2(el.y2 - el.y1, el.x2 - el.x1);
           const nx = -Math.sin(angle), ny = Math.cos(angle);
-          const dot = (worldPt.x - cp.x) * nx + (worldPt.y - cp.y) * ny;
+          const dot = (ref.x - cp.x) * nx + (ref.y - cp.y) * ny;
           best = { x: cp.x, y: cp.y, angle, side: dot >= 0 ? 1 : -1, zone: el.zone || 'autre' };
         }
       } else if (el.type === 'arc') {
@@ -571,7 +586,7 @@
           bestDist = cp.dist;
           const angle = cp.angle + Math.PI / 2; // tangente à l'arc
           const nx = Math.cos(cp.angle), ny = Math.sin(cp.angle); // normale radiale vers l'extérieur
-          const dot = (worldPt.x - cp.x) * nx + (worldPt.y - cp.y) * ny;
+          const dot = (ref.x - cp.x) * nx + (ref.y - cp.y) * ny;
           best = {
             x: cp.x, y: cp.y, angle, side: dot >= 0 ? 1 : -1, zone: el.zone || 'chevet',
             curved: { cx: cp.geom.cx, cy: cp.geom.cy, rx: cp.geom.rx, ry: cp.geom.ry, ang: cp.angle }
@@ -742,7 +757,15 @@
   }
 
   function snapGridVal(v) {
-    return Math.round(v / (GRID_SIZE / 2)) * (GRID_SIZE / 2);
+    const stepG = forceGrid ? GRID_SIZE : (GRID_SIZE / 2);
+    return Math.round(v / stepG) * stepG;
+  }
+  function snapFullGridPt(pt) {
+    return {
+      x: Math.round(pt.x / GRID_SIZE) * GRID_SIZE,
+      y: Math.round(pt.y / GRID_SIZE) * GRID_SIZE,
+      snapped: 'forceGrid'
+    };
   }
 
   function recognizeFreehandStroke(pts) {
@@ -853,6 +876,9 @@
   }
 
   function snapPoint(worldPt, anchorPt = null) {
+    // Mode grille forcée : verrouillage strict sur les intersections du quadrillage principal
+    if (forceGrid) return snapFullGridPt(worldPt);
+
     const snapRadius = 18 / view.scale;
 
     // 1. Extrémités existantes
@@ -1502,7 +1528,9 @@
       if (baieStyle === 'custom' && customBaieStrokes.length === 0) {
         openShapeModal('baie'); return;
       }
-      const att = findWallOrArcAttachment(wPt, 40);
+      const att = forceGrid
+        ? (findWallOrArcAttachment(snapFullGridPt(wPt), 45, wPt) || findWallOrArcAttachment(wPt, 40))
+        : findWallOrArcAttachment(wPt, 40);
       if (!att) { showToast("Touche directement un mur ou une abside pour placer une baie"); return; }
       const strokesCopy = baieStyle === 'custom' ? JSON.parse(JSON.stringify(customBaieStrokes)) : null;
       addElementWithSymmetry({
@@ -1513,7 +1541,9 @@
       saveHistory(); render(); return;
     }
     if (currentTool === 'ornament') {
-      const att = findWallOrArcAttachment(wPt, 40);
+      const att = forceGrid
+        ? (findWallOrArcAttachment(snapFullGridPt(wPt), 45, wPt) || findWallOrArcAttachment(wPt, 40))
+        : findWallOrArcAttachment(wPt, 40);
       if (!att) { showToast("Touche près d'un mur ou d'une abside pour poser l'ornement"); return; }
       addElementWithSymmetry({
         id: genId(), type: 'ornament', x: att.x, y: att.y, angle: att.angle, side: att.side,
@@ -1572,7 +1602,13 @@
     if (step === 2) {
       if (currentTool === 'eraser') { eraseAt(wPt); return; }
       if (currentTool === 'arc' && arcMode === 'chapel') {
-        currentWorld = wPt; snappedIndicator = null; render(); return;
+        if (forceGrid) {
+          const gp = snapFullGridPt(wPt);
+          currentWorld = { x: gp.x, y: gp.y }; snappedIndicator = gp;
+        } else {
+          currentWorld = wPt; snappedIndicator = null;
+        }
+        render(); return;
       }
       const sPt = snapPoint(wPt, startWorld);
       currentWorld = { x: sPt.x, y: sPt.y };
@@ -1918,15 +1954,25 @@
     ctx.translate(view.x, view.y);
     ctx.scale(view.scale, view.scale);
 
-    if (snapMode || step === 1) {
+    if (snapMode || forceGrid || step === 1) {
       const tl = screenToWorld(0, 0), br = screenToWorld(rect.width, rect.height);
       const sx = Math.floor(tl.x / GRID_SIZE) * GRID_SIZE;
       const sy = Math.floor(tl.y / GRID_SIZE) * GRID_SIZE;
-      ctx.strokeStyle = '#e7e2d7'; ctx.lineWidth = 1 / view.scale;
+      ctx.strokeStyle = forceGrid ? '#c7beaa' : '#e7e2d7';
+      ctx.lineWidth = (forceGrid ? 1.2 : 1) / view.scale;
       ctx.beginPath();
       for (let x = sx; x < br.x; x += GRID_SIZE) { ctx.moveTo(x, tl.y); ctx.lineTo(x, br.y); }
       for (let y = sy; y < br.y; y += GRID_SIZE) { ctx.moveTo(tl.x, y); ctx.lineTo(br.x, y); }
       ctx.stroke();
+      if (forceGrid && view.scale >= 0.55) {
+        ctx.fillStyle = 'rgba(15, 118, 110, 0.35)';
+        const dotR = 2.2 / view.scale;
+        for (let x = sx; x < br.x; x += GRID_SIZE) {
+          for (let y = sy; y < br.y; y += GRID_SIZE) {
+            ctx.fillRect(x - dotR / 2, y - dotR / 2, dotR, dotR);
+          }
+        }
+      }
     }
 
     if ((step === 2 && symmetryMode) || step === 1) {
@@ -2017,12 +2063,17 @@
     }
 
     if (snappedIndicator) {
-      ctx.beginPath();
-      ctx.arc(snappedIndicator.x, snappedIndicator.y, 10 / view.scale, 0, Math.PI * 2);
-      const colMap = { parallel: '#7c3aed', radial: '#d97706', curve: '#059669' };
+      const colMap = { parallel: '#7c3aed', radial: '#d97706', curve: '#059669', forceGrid: '#0f766e' };
       ctx.strokeStyle = colMap[snappedIndicator.snapped] || '#1d4ed8';
       ctx.lineWidth = 2.5 / view.scale;
-      ctx.stroke();
+      if (snappedIndicator.snapped === 'forceGrid') {
+        const hs = 8 / view.scale;
+        ctx.strokeRect(snappedIndicator.x - hs, snappedIndicator.y - hs, hs * 2, hs * 2);
+      } else {
+        ctx.beginPath();
+        ctx.arc(snappedIndicator.x, snappedIndicator.y, 10 / view.scale, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
 
     ctx.restore();
@@ -2229,7 +2280,7 @@
 
   function updateHint() {
     const pill = document.getElementById('hintPill');
-    if (step === 1) pill.textContent = "Trace au doigt un rectangle (nef/transept) ou un arc (chevet)";
+    if (step === 1) pill.textContent = (forceGrid ? "[Grille] " : "") + "Trace au doigt un rectangle (nef/transept) ou un arc (chevet)";
     else if (step === 2) {
       const h = {
         wall: "Mur : radial sur abside (orange) puis parallèle auto (violet)",
@@ -2251,7 +2302,7 @@
         note: "Note : toucher pour épingler une observation",
         eraser: "Gomme : toucher un élément pour le supprimer"
       };
-      pill.textContent = h[currentTool] || "";
+      pill.textContent = (forceGrid ? "[Grille] " : "") + (h[currentTool] || "");
     } else {
       const n = selectedIds.size;
       pill.textContent = n > 0
@@ -2271,6 +2322,7 @@
         <div class="btn-group">
           <button class="top-btn" id="btnUndo">↩</button>
           <button class="top-btn" id="btnRedo">↪</button>
+          <button class="top-btn grid-lock ${forceGrid?'active':''}" id="btnForceGrid" title="Forcer le tracé sur le quadrillage principal">⊞ Grille</button>
           <button class="top-btn danger" id="btnClear">Effacer</button>
         </div>
         <button class="top-btn primary" id="btnNextStep">Précision →</button>
@@ -2291,11 +2343,16 @@
           <button class="top-btn" id="btnUndo">↩</button>
           <button class="top-btn" id="btnRedo">↪</button>
           <button class="top-btn ${snapMode?'active':''}" id="btnSnap">${snapMode?'Schéma':'Terrain'}</button>
+          <button class="top-btn grid-lock ${forceGrid?'active':''}" id="btnForceGrid" title="Forcer le tracé sur le quadrillage principal">⊞ Grille</button>
           <button class="top-btn ${symmetryMode?'active':''}" id="btnSym">Symétrie</button>
         </div>
         <button class="top-btn primary" id="btnNextStep">Fusion →</button>
       `;
-      document.getElementById('btnSnap').onclick = () => { snapMode = !snapMode; updateUI(); render(); };
+      document.getElementById('btnSnap').onclick = () => {
+        snapMode = !snapMode;
+        if (!snapMode) forceGrid = false;
+        updateUI(); render();
+      };
       document.getElementById('btnSym').onclick = () => { symmetryMode = !symmetryMode; updateUI(); render(); };
       document.getElementById('btnNextStep').onclick = () => setStep(3);
 
@@ -2451,6 +2508,13 @@
     const bUndo = document.getElementById('btnUndo');
     const bRedo = document.getElementById('btnRedo');
     const bClear = document.getElementById('btnClear');
+    const bForceGrid = document.getElementById('btnForceGrid');
+    if (bForceGrid) bForceGrid.onclick = () => {
+      forceGrid = !forceGrid;
+      if (forceGrid) snapMode = true;
+      updateUI(); render();
+      showToast(forceGrid ? "Tracé forcé sur le quadrillage principal" : "Verrouillage grille désactivé");
+    };
     if (bUndo) bUndo.onclick = undo;
     if (bRedo) bRedo.onclick = redo;
     if (bClear) bClear.onclick = () => {
@@ -2513,7 +2577,7 @@
   const shapeCanvas = document.getElementById('shapeCanvas');
   const sCtx = shapeCanvas.getContext('2d');
   let shapeTarget = 'pier'; // 'pier' | 'baie'
-  let shapeTool = 'line';   // 'line' | 'circle' | 'semi' | 'free'
+  let shapeTool = 'line';   // 'line' | 'circle' | 'semi' | 'quarter' | 'free'
   let tempStrokes = [];
   let isDrawingShape = false;
   let shapeStart = null;
@@ -2571,6 +2635,21 @@
       }
       return pts;
     }
+    if (tool === 'quarter') {
+      // Quart de cercle exact (90°) reliant p1 et p2 ; inverser le glissement retourne la courbure
+      const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
+      const dx = p2.x - p1.x, dy = p2.y - p1.y;
+      const cx = mx - dy / 2, cy = my + dx / 2;
+      const r = dist / Math.SQRT2;
+      const aStart = Math.atan2(p1.y - cy, p1.x - cx);
+      const pts = [];
+      const N = 16;
+      for (let i = 0; i <= N; i++) {
+        const a = aStart + (i / N) * (Math.PI / 2);
+        pts.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+      }
+      return pts;
+    }
     return null;
   }
 
@@ -2617,6 +2696,28 @@
     tempStrokes.forEach(st => drawShapePolyline(st, '#1a1a1a', 3.2));
 
     if (isDrawingShape && shapeTool !== 'free' && shapeStart && shapeCurr) {
+      const d = Math.hypot(shapeCurr.x - shapeStart.x, shapeCurr.y - shapeStart.y);
+      if (d >= 0.03 && (shapeTool === 'quarter' || shapeTool === 'semi' || shapeTool === 'circle')) {
+        let gcx = shapeStart.x, gcy = shapeStart.y;
+        if (shapeTool === 'semi') { gcx = (shapeStart.x + shapeCurr.x) / 2; gcy = (shapeStart.y + shapeCurr.y) / 2; }
+        else if (shapeTool === 'quarter') {
+          gcx = (shapeStart.x + shapeCurr.x) / 2 - (shapeCurr.y - shapeStart.y) / 2;
+          gcy = (shapeStart.y + shapeCurr.y) / 2 + (shapeCurr.x - shapeStart.x) / 2;
+        }
+        sCtx.save();
+        sCtx.strokeStyle = 'rgba(29, 78, 216, 0.35)'; sCtx.lineWidth = 1.2; sCtx.setLineDash([4, 3]);
+        sCtx.beginPath();
+        sCtx.moveTo(120 + gcx * sc, 120 + gcy * sc);
+        sCtx.lineTo(120 + shapeStart.x * sc, 120 + shapeStart.y * sc);
+        if (shapeTool === 'quarter' || shapeTool === 'semi') {
+          sCtx.moveTo(120 + gcx * sc, 120 + gcy * sc);
+          sCtx.lineTo(120 + shapeCurr.x * sc, 120 + shapeCurr.y * sc);
+        }
+        sCtx.stroke();
+        sCtx.fillStyle = 'rgba(29, 78, 216, 0.55)';
+        sCtx.beginPath(); sCtx.arc(120 + gcx * sc, 120 + gcy * sc, 3, 0, Math.PI * 2); sCtx.fill();
+        sCtx.restore();
+      }
       const prev = buildShapePrimitive(shapeTool, shapeStart, shapeCurr);
       if (prev) drawShapePolyline(prev, '#1d4ed8', 2.8);
     }
@@ -2628,9 +2729,11 @@
       target === 'pier' ? 'Dessiner une pile personnalisée' : 'Dessiner une baie personnalisée';
     document.getElementById('shapeModalDesc').textContent =
       target === 'pier'
-        ? 'Utilise Trait, Cercle ou ½ Cercle pour une pile régulière.'
-        : 'Trace ta baie entre les deux parements bleus du mur.';
+        ? 'Trait, Cercle, ½ ou ¼ Cercle (inverser le glissement pour retourner l\'arc).'
+        : 'Entre les parements bleus (½ / ¼ cercle : inverser le sens pour retourner).';
     tempStrokes = JSON.parse(JSON.stringify(target === 'pier' ? customPierStrokes : customBaieStrokes));
+    const lbl = document.getElementById('shapeZoomLabel');
+    if (lbl) lbl.textContent = `${Math.round(shapeZoom * 100)}%`;
     shapeModal.classList.add('open');
     renderShapeCanvas();
   }
@@ -2650,9 +2753,13 @@
       y: ((e.clientY - r.top) * (240 / r.height) - 120) / sc
     };
   }
-  document.getElementById('shapeZoomIn').onclick = () => { shapeZoom = Math.min(3.5, shapeZoom * 1.3); renderShapeCanvas(); };
-  document.getElementById('shapeZoomOut').onclick = () => { shapeZoom = Math.max(0.6, shapeZoom / 1.3); renderShapeCanvas(); };
-  document.getElementById('shapeZoomReset').onclick = () => { shapeZoom = 1.0; renderShapeCanvas(); };
+  const updateShapeZoomLbl = () => {
+    const lbl = document.getElementById('shapeZoomLabel');
+    if (lbl) lbl.textContent = `${Math.round(shapeZoom * 100)}%`;
+  };
+  document.getElementById('shapeZoomIn').onclick = () => { shapeZoom = Math.min(3.5, shapeZoom * 1.3); updateShapeZoomLbl(); renderShapeCanvas(); };
+  document.getElementById('shapeZoomOut').onclick = () => { shapeZoom = Math.max(0.6, shapeZoom / 1.3); updateShapeZoomLbl(); renderShapeCanvas(); };
+  document.getElementById('shapeZoomReset').onclick = () => { shapeZoom = 1.0; updateShapeZoomLbl(); renderShapeCanvas(); };
 
   shapeCanvas.addEventListener('pointerdown', e => {
     shapeCanvas.setPointerCapture(e.pointerId);
