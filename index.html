@@ -187,15 +187,22 @@
   .bottom-bar {
     position: fixed; bottom: 0; left: 0; right: 0; height: 72px;
     background: var(--panel); border-top: 1px solid var(--border);
-    display: flex; align-items: stretch; justify-content: space-around;
-    padding: 6px 4px; gap: 3px; z-index: 20;
+    display: flex; align-items: stretch; justify-content: flex-start;
+    padding: 6px 6px; gap: 4px; z-index: 20;
+    overflow-x: auto; scrollbar-width: none;
     box-shadow: 0 -1px 6px rgba(0,0,0,0.05);
   }
+  .bottom-bar::-webkit-scrollbar { display: none; }
 
   .tool-btn {
-    flex: 1; border: 1px solid transparent; background: transparent; border-radius: 10px;
+    flex: 1 0 56px; border: 1px solid transparent; background: transparent; border-radius: 10px;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 2px; cursor: pointer; color: var(--muted); padding: 4px 1px; min-width: 0;
+    gap: 2px; cursor: pointer; color: var(--muted); padding: 4px 4px; min-width: 56px;
+  }
+  #shapeCanvas {
+    width: 240px; height: 240px; display: block; margin: 0 auto 12px;
+    background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
+    touch-action: none; cursor: crosshair;
   }
   .tool-btn svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 2; }
   .tool-btn span { font-size: 10px; font-weight: 600; white-space: nowrap; }
@@ -307,6 +314,21 @@
     </div>
   </div>
 
+  <div class="modal-backdrop" id="shapeModal">
+    <div class="modal" style="max-width:300px;">
+      <h3 id="shapeModalTitle">Dessiner une forme</h3>
+      <p id="shapeModalDesc" style="margin:0 0 8px; font-size:11.5px; color:var(--muted);">Trace au doigt dans le cadre (centré sur la croix).</p>
+      <canvas id="shapeCanvas" width="240" height="240"></canvas>
+      <div class="modal-actions" style="justify-content:space-between;">
+        <button class="top-btn danger" id="shapeClear">Effacer</button>
+        <div style="display:flex; gap:6px;">
+          <button class="top-btn" id="shapeCancel">Annuler</button>
+          <button class="top-btn primary" id="shapeSave">Valider</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
 <script>
 (() => {
   const canvas = document.getElementById('canvas');
@@ -327,9 +349,15 @@
   let currentTool = 'wall'; // wall | arc | cut | vault | pier | scale | note | eraser
   let wallStyle = 'solid';
   let arcMode = 'simple'; // 'simple' | 'chapel'
-  let vaultMode = 'rect'; // 'rect' | 'radial'
-  let pierStyle = 'round';
-  let pierSize = 7; // Rayon de la pile en pixels monde (ajustable)
+  let vaultMode = 'rect'; // 'rect' | 'radial' | 'arch'
+  let pierStyle = 'round'; // 'round' | 'cross' | 'square' | 'custom'
+  let pierSize = 7;
+  let baieStyle = 'double'; // 'splay' | 'double' | 'custom'
+  let baieSize = 18;
+  let ornamentStyle = 'pilaster'; // 'pilaster' | 'engaged'
+  let ornamentSize = 7;
+  let customPierStrokes = [];
+  let customBaieStrokes = [];
   let snapMode = true;
   let symmetryMode = true;
 
@@ -501,6 +529,32 @@
     return best;
   }
 
+  function findWallOrArcAttachment(worldPt, maxDist = 36) {
+    let best = null, bestDist = maxDist / view.scale;
+    for (const el of elements) {
+      if (el.type === 'wall') {
+        const cp = closestPointOnWall(worldPt, el);
+        if (cp.dist < bestDist) {
+          bestDist = cp.dist;
+          const angle = Math.atan2(el.y2 - el.y1, el.x2 - el.x1);
+          const nx = -Math.sin(angle), ny = Math.cos(angle);
+          const dot = (worldPt.x - cp.x) * nx + (worldPt.y - cp.y) * ny;
+          best = { x: cp.x, y: cp.y, angle, side: dot >= 0 ? 1 : -1, zone: el.zone || 'autre' };
+        }
+      } else if (el.type === 'arc') {
+        const cp = closestPointOnArc(worldPt, el);
+        if (cp.dist < bestDist) {
+          bestDist = cp.dist;
+          const angle = cp.angle + Math.PI / 2; // tangente à l'arc
+          const nx = -Math.sin(angle), ny = Math.cos(angle);
+          const dot = (worldPt.x - cp.x) * nx + (worldPt.y - cp.y) * ny;
+          best = { x: cp.x, y: cp.y, angle, side: dot >= 0 ? 1 : -1, zone: el.zone || 'chevet' };
+        }
+      }
+    }
+    return best;
+  }
+
   function distToSegment(p, v, w) {
     const l2 = (v.x - w.x) ** 2 + (v.y - w.y) ** 2;
     if (l2 === 0) return Math.hypot(p.x - v.x, p.y - v.y);
@@ -593,7 +647,9 @@
   const STORAGE_KEY = 'plan_eglise_autosave_v1';
   function persistLocal() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ elements, metersPerGrid }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        elements, metersPerGrid, customPierStrokes, customBaieStrokes
+      }));
     } catch (e) {}
   }
   function loadLocal() {
@@ -610,6 +666,8 @@
         historyIndex = 0;
       }
       if (data.metersPerGrid > 0.1) metersPerGrid = data.metersPerGrid;
+      if (Array.isArray(data.customPierStrokes)) customPierStrokes = data.customPierStrokes;
+      if (Array.isArray(data.customBaieStrokes)) customBaieStrokes = data.customBaieStrokes;
     } catch (e) {}
   }
 
@@ -948,7 +1006,7 @@
       if (el.type === 'wall' || (el.type === 'vault' && el.mode !== 'radial')) { track(el.x1, el.y1); track(el.x2, el.y2); }
       else if (el.type === 'vault' && el.mode === 'radial') { getRadialVaultCorners(el).forEach(c => track(c.x, c.y)); }
       else if (el.type === 'arc') { trackArcExact(el, track); }
-      else if (el.type === 'pier' || el.type === 'note') { track(el.x, el.y); }
+      else if (el.type === 'pier' || el.type === 'note' || el.type === 'baie' || el.type === 'ornament') { track(el.x, el.y); }
       else if (el.type === 'merged') {
         el.parts.forEach(sub => sub.forEach(s => {
           if (s.kind === 'arc') trackArcExact(s, track);
@@ -968,7 +1026,7 @@
     } else if (el.type === 'arc') {
       el.x1 += dx; el.y1 += dy; el.x2 += dx; el.y2 += dy;
       if (el.cx !== undefined) { el.cx += dx; el.cy += dy; }
-    } else if (el.type === 'pier' || el.type === 'note') {
+    } else if (el.type === 'pier' || el.type === 'note' || el.type === 'baie' || el.type === 'ornament') {
       el.x += dx; el.y += dy;
     } else if (el.type === 'merged') {
       el.parts.forEach(sub => sub.forEach(s => {
@@ -1094,7 +1152,7 @@
       } else if (el.type === 'pier') {
         el.x = tx(el.x); el.y = ty(el.y);
         if (scaleTarget === 'all') el.size = Math.max(3, Math.min(28, (el.size || 7) * ((sx + sy) / 2)));
-      } else if (el.type === 'note') {
+      } else if (el.type === 'note' || el.type === 'baie' || el.type === 'ornament') {
         el.x = tx(el.x); el.y = ty(el.y);
       } else if (el.type === 'merged') {
         el.parts.forEach(sub => sub.forEach(s => {
@@ -1168,10 +1226,12 @@
         const aEnd = da >= 0 ? el.a2 : el.a1;
         return angleBetweenCW(ang, aStart, aEnd);
       }
+      if (el.mode === 'arch') return distToSegment(p, { x: el.x1, y: el.y1 }, { x: el.x2, y: el.y2 }) <= tol;
       const minX = Math.min(el.x1, el.x2), maxX = Math.max(el.x1, el.x2);
       const minY = Math.min(el.y1, el.y2), maxY = Math.max(el.y1, el.y2);
       return p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY;
     }
+    if (el.type === 'baie' || el.type === 'ornament') return Math.hypot(p.x - el.x, p.y - el.y) <= Math.max(tol, (el.size || 10) * 0.7);
     if (el.type === 'pier') return Math.hypot(p.x - el.x, p.y - el.y) <= Math.max(tol, (el.size || 7) + 4);
     if (el.type === 'note') return Math.hypot(p.x - el.x, p.y - el.y) <= tol;
     return false;
@@ -1309,6 +1369,10 @@
       }
     } else if (el.type === 'pier') {
       if (Math.abs(el.y) >= 2) elements.push({ ...el, id: genId(), y: -el.y });
+    } else if (el.type === 'baie' || el.type === 'ornament') {
+      if (Math.abs(el.y) >= 2) {
+        elements.push({ ...el, id: genId(), y: -el.y, angle: -el.angle, side: -(el.side || 1) });
+      }
     }
   }
 
@@ -1374,6 +1438,7 @@
       if (hitPier) {
         hitPier.size = pierSize;
         hitPier.style = pierStyle;
+        if (pierStyle === 'custom') hitPier.strokes = JSON.parse(JSON.stringify(customPierStrokes));
         if (symmetryMode && Math.abs(hitPier.y) >= 2) {
           const mirrorPier = elements.find(e => e.type === 'pier' && Math.hypot(e.x - hitPier.x, e.y + hitPier.y) < 4);
           if (mirrorPier) { mirrorPier.size = pierSize; mirrorPier.style = pierStyle; }
@@ -1382,8 +1447,34 @@
         showToast(`Pile mise à jour (${toMeters(pierSize * 2).toFixed(1)} m)`);
         return;
       }
+      if (pierStyle === 'custom' && customPierStrokes.length === 0) {
+        openShapeModal('pier'); return;
+      }
       const sPt = snapPoint(wPt);
-      addElementWithSymmetry({ id: genId(), type: 'pier', x: sPt.x, y: sPt.y, style: pierStyle, size: pierSize, zone: 'autre' });
+      const strokesCopy = pierStyle === 'custom' ? JSON.parse(JSON.stringify(customPierStrokes)) : null;
+      addElementWithSymmetry({ id: genId(), type: 'pier', x: sPt.x, y: sPt.y, style: pierStyle, size: pierSize, strokes: strokesCopy, zone: 'autre' });
+      saveHistory(); render(); return;
+    }
+    if (currentTool === 'baie') {
+      if (baieStyle === 'custom' && customBaieStrokes.length === 0) {
+        openShapeModal('baie'); return;
+      }
+      const att = findWallOrArcAttachment(wPt, 40);
+      if (!att) { showToast("Touche directement un mur ou une abside pour placer une baie"); return; }
+      const strokesCopy = baieStyle === 'custom' ? JSON.parse(JSON.stringify(customBaieStrokes)) : null;
+      addElementWithSymmetry({
+        id: genId(), type: 'baie', x: att.x, y: att.y, angle: att.angle, side: att.side,
+        size: baieSize, style: baieStyle, strokes: strokesCopy, zone: att.zone
+      });
+      saveHistory(); render(); return;
+    }
+    if (currentTool === 'ornament') {
+      const att = findWallOrArcAttachment(wPt, 40);
+      if (!att) { showToast("Touche près d'un mur ou d'une abside pour poser l'ornement"); return; }
+      addElementWithSymmetry({
+        id: genId(), type: 'ornament', x: att.x, y: att.y, angle: att.angle, side: att.side,
+        size: ornamentSize, style: ornamentStyle, zone: att.zone
+      });
       saveHistory(); render(); return;
     }
     if (currentTool === 'note') { pendingNotePos = wPt; openNoteModal(); return; }
@@ -1479,6 +1570,14 @@
               addElementWithSymmetry(rv);
               saveHistory();
               showToast("Voûte tournante (déambulatoire) ajoutée");
+            } else if (currentTool === 'vault' && vaultMode === 'arch') {
+              addElementWithSymmetry({
+                id: genId(), type: 'vault', mode: 'arch',
+                x1: startWorld.x, y1: startWorld.y, x2: currentWorld.x, y2: currentWorld.y,
+                zone: 'autre'
+              });
+              saveHistory();
+              showToast("Arc en pointillés ajouté");
             } else {
               const z = guessZoneFromBBox(
                 Math.min(startWorld.x, currentWorld.x), Math.min(startWorld.y, currentWorld.y),
@@ -1585,6 +1684,11 @@
         ctx.moveTo(p1.x, p1.y); ctx.lineTo(p3.x, p3.y);
         ctx.moveTo(p2.x, p2.y); ctx.lineTo(p4.x, p4.y);
         ctx.stroke();
+      } else if (el.mode === 'arch') {
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(el.x1, el.y1); ctx.lineTo(el.x2, el.y2);
+        ctx.stroke();
       } else {
         ctx.strokeRect(el.x1, el.y1, el.x2 - el.x1, el.y2 - el.y1);
         ctx.beginPath();
@@ -1595,17 +1699,83 @@
     }
     else if (el.type === 'pier') {
       const s = el.size || 7;
-      ctx.fillStyle = (scaleOpen && el.zone) ? (ZONE_COLORS[el.zone] || '#1a1a1a') : '#1a1a1a';
+      const col = (scaleOpen && el.zone) ? (ZONE_COLORS[el.zone] || '#1a1a1a') : '#1a1a1a';
+      ctx.fillStyle = col; ctx.strokeStyle = col;
       if (el.style === 'round') {
         ctx.beginPath(); ctx.arc(el.x, el.y, s, 0, Math.PI * 2); ctx.fill();
       } else if (el.style === 'square') {
         const hs = s * 0.88;
         ctx.fillRect(el.x - hs, el.y - hs, hs * 2, hs * 2);
+      } else if (el.style === 'custom' && el.strokes && el.strokes.length) {
+        ctx.lineWidth = Math.max(1.5, s * 0.22);
+        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        el.strokes.forEach(st => {
+          if (st.length < 2) return;
+          ctx.beginPath();
+          ctx.moveTo(el.x + st[0].x * s * 1.3, el.y + st[0].y * s * 1.3);
+          for (let i = 1; i < st.length; i++) ctx.lineTo(el.x + st[i].x * s * 1.3, el.y + st[i].y * s * 1.3);
+          ctx.stroke();
+        });
       } else {
         const armL = s * 1.3;
         const armW = s * 0.5;
         ctx.fillRect(el.x - armL, el.y - armW, armL * 2, armW * 2);
         ctx.fillRect(el.x - armW, el.y - armL, armW * 2, armL * 2);
+      }
+    }
+    else if (el.type === 'baie') {
+      const w = el.size || 18;
+      const hw = w / 2;
+      const wallH = 10;
+      ctx.translate(el.x, el.y);
+      ctx.rotate(el.angle || 0);
+      // Évidement visuel du mur
+      ctx.fillStyle = '#f8f6f1';
+      ctx.fillRect(-hw, -wallH / 2, w, wallH);
+      ctx.strokeStyle = '#1a1a1a';
+      ctx.lineWidth = 1.6;
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      if (el.style === 'custom' && el.strokes && el.strokes.length) {
+        el.strokes.forEach(st => {
+          if (st.length < 2) return;
+          ctx.beginPath();
+          ctx.moveTo(st[0].x * hw, st[0].y * hw);
+          for (let i = 1; i < st.length; i++) ctx.lineTo(st[i].x * hw, st[i].y * hw);
+          ctx.stroke();
+        });
+      } else if (el.style === 'splay') {
+        const side = el.side || 1;
+        // Ébrasement simple
+        ctx.beginPath();
+        ctx.moveTo(-hw, -side * 4); ctx.lineTo(-hw * 0.45, side * 4);
+        ctx.moveTo(hw, -side * 4);  ctx.lineTo(hw * 0.45, side * 4);
+        ctx.moveTo(-hw * 0.45, side * 4); ctx.lineTo(hw * 0.45, side * 4);
+        ctx.stroke();
+      } else {
+        // Double ébrasement
+        ctx.beginPath();
+        ctx.moveTo(-hw, -4.5); ctx.lineTo(-hw * 0.4, 0); ctx.lineTo(-hw, 4.5);
+        ctx.moveTo(hw, -4.5);  ctx.lineTo(hw * 0.4, 0);  ctx.lineTo(hw, 4.5);
+        ctx.moveTo(-hw * 0.4, 0); ctx.lineTo(hw * 0.4, 0);
+        ctx.stroke();
+      }
+    }
+    else if (el.type === 'ornament') {
+      const s = el.size || 7;
+      const side = el.side || 1;
+      ctx.translate(el.x, el.y);
+      ctx.rotate(el.angle || 0);
+      ctx.fillStyle = '#1a1a1a';
+      if (el.style === 'engaged') {
+        // Colonne engagée (demi-cercle saillant sur la face choisie)
+        ctx.beginPath();
+        ctx.arc(0, side * 2, s * 0.9, side > 0 ? 0 : Math.PI, side > 0 ? Math.PI : Math.PI * 2, false);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        // Pilastre (rectangle saillant)
+        const pw = s * 1.4, ph = s * 0.85;
+        ctx.fillRect(-pw / 2, side > 0 ? 1 : -1 - ph, pw, ph);
       }
     }
     else if (el.type === 'note') {
@@ -1655,6 +1825,7 @@
 
     elements.filter(e => e.type === 'vault').forEach(e => drawElement(e));
     elements.filter(e => e.type === 'wall' || e.type === 'arc' || e.type === 'merged').forEach(e => drawElement(e));
+    elements.filter(e => e.type === 'baie' || e.type === 'ornament').forEach(e => drawElement(e));
     elements.filter(e => e.type === 'pier').forEach(e => drawElement(e));
     elements.filter(e => e.type === 'note').forEach(e => drawElement(e));
 
@@ -1715,7 +1886,8 @@
         }
       } else {
         const previewEl = {
-          type: currentTool, x1: startWorld.x, y1: startWorld.y,
+          type: currentTool, mode: currentTool === 'vault' ? vaultMode : undefined,
+          x1: startWorld.x, y1: startWorld.y,
           x2: currentWorld.x, y2: currentWorld.y, style: wallStyle
         };
         drawElement(previewEl, true);
@@ -1752,7 +1924,7 @@
     const w = Math.ceil(bbox.w + pad * 2);
     const h = Math.ceil(bbox.h + pad * 2 + 34);
     const f = n => Number(n.toFixed(2));
-    let gVaults = '', gMerged = '', gWalls = '', gPiers = '', gNotes = '';
+    let gVaults = '', gMerged = '', gWalls = '', gBaies = '', gOrnaments = '', gPiers = '', gNotes = '';
 
     elements.forEach(el => {
       if (el.type === 'vault') {
@@ -1768,6 +1940,8 @@
           gVaults += `  <line x1="${f(p4.x)}" y1="${f(p4.y)}" x2="${f(p3.x)}" y2="${f(p3.y)}" stroke="#52525b" stroke-width="1.5" stroke-dasharray="5,5"/>\n`;
           gVaults += `  <line x1="${f(p1.x)}" y1="${f(p1.y)}" x2="${f(p3.x)}" y2="${f(p3.y)}" stroke="#52525b" stroke-width="1.5" stroke-dasharray="5,5"/>\n`;
           gVaults += `  <line x1="${f(p2.x)}" y1="${f(p2.y)}" x2="${f(p4.x)}" y2="${f(p4.y)}" stroke="#52525b" stroke-width="1.5" stroke-dasharray="5,5"/>\n`;
+        } else if (el.mode === 'arch') {
+          gVaults += `  <line x1="${f(el.x1)}" y1="${f(el.y1)}" x2="${f(el.x2)}" y2="${f(el.y2)}" stroke="#52525b" stroke-width="2" stroke-dasharray="5,5"/>\n`;
         } else {
           const x = Math.min(el.x1, el.x2), y = Math.min(el.y1, el.y2);
           const rw = Math.abs(el.x2 - el.x1), rh = Math.abs(el.y2 - el.y1);
@@ -1808,10 +1982,43 @@
         } else if (el.style === 'square') {
           const hs = s * 0.88;
           gPiers += `  <rect x="${f(el.x-hs)}" y="${f(el.y-hs)}" width="${f(hs*2)}" height="${f(hs*2)}" fill="#1a1a1a"/>\n`;
+        } else if (el.style === 'custom' && el.strokes && el.strokes.length) {
+          const sw = Math.max(1.5, s * 0.22);
+          const d = el.strokes.filter(st => st.length >= 2).map(st =>
+            `M ${f(el.x + st[0].x * s * 1.3)} ${f(el.y + st[0].y * s * 1.3)} ` +
+            st.slice(1).map(pt => `L ${f(el.x + pt.x * s * 1.3)} ${f(el.y + pt.y * s * 1.3)}`).join(' ')
+          ).join(' ');
+          gPiers += `  <path d="${d}" fill="none" stroke="#1a1a1a" stroke-width="${f(sw)}" stroke-linecap="round" stroke-linejoin="round"/>\n`;
         } else {
           const armL = s * 1.3, armW = s * 0.5;
           gPiers += `  <path d="M${f(el.x-armL)} ${f(el.y-armW)}h${f(armL*2)}v${f(armW*2)}h${f(-armL*2)}z M${f(el.x-armW)} ${f(el.y-armL)}h${f(armW*2)}v${f(armL*2)}h${f(-armW*2)}z" fill="#1a1a1a"/>\n`;
         }
+      } else if (el.type === 'baie') {
+        const w = el.size || 18, hw = w / 2, deg = ((el.angle || 0) * 180 / Math.PI);
+        let inner = `<rect x="${f(-hw)}" y="-5" width="${f(w)}" height="10" fill="#ffffff"/>`;
+        if (el.style === 'custom' && el.strokes && el.strokes.length) {
+          const d = el.strokes.filter(st => st.length >= 2).map(st =>
+            `M ${f(st[0].x * hw)} ${f(st[0].y * hw)} ` + st.slice(1).map(pt => `L ${f(pt.x * hw)} ${f(pt.y * hw)}`).join(' ')
+          ).join(' ');
+          inner += `<path d="${d}" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+        } else if (el.style === 'splay') {
+          const side = el.side || 1;
+          inner += `<path d="M ${f(-hw)} ${f(-side*4)} L ${f(-hw*0.45)} ${f(side*4)} L ${f(hw*0.45)} ${f(side*4)} L ${f(hw)} ${f(-side*4)}" fill="none" stroke="#1a1a1a" stroke-width="1.6"/>`;
+        } else {
+          inner += `<path d="M ${f(-hw)} -4.5 L ${f(-hw*0.4)} 0 L ${f(-hw)} 4.5 M ${f(hw)} -4.5 L ${f(hw*0.4)} 0 L ${f(hw)} 4.5 M ${f(-hw*0.4)} 0 L ${f(hw*0.4)} 0" fill="none" stroke="#1a1a1a" stroke-width="1.6"/>`;
+        }
+        gBaies += `  <g transform="translate(${f(el.x)},${f(el.y)}) rotate(${f(deg)})">${inner}</g>\n`;
+      } else if (el.type === 'ornament') {
+        const s = el.size || 7, side = el.side || 1, deg = ((el.angle || 0) * 180 / Math.PI);
+        let shape = '';
+        if (el.style === 'engaged') {
+          const r = s * 0.9, cy = side * 2;
+          shape = `<path d="M ${f(-r)} ${f(cy)} A ${f(r)} ${f(r)} 0 0 ${side > 0 ? 0 : 1} ${f(r)} ${f(cy)} Z" fill="#1a1a1a"/>`;
+        } else {
+          const pw = s * 1.4, ph = s * 0.85, py = side > 0 ? 1 : -1 - ph;
+          shape = `<rect x="${f(-pw/2)}" y="${f(py)}" width="${f(pw)}" height="${f(ph)}" fill="#1a1a1a"/>`;
+        }
+        gOrnaments += `  <g transform="translate(${f(el.x)},${f(el.y)}) rotate(${f(deg)})">${shape}</g>\n`;
       } else if (el.type === 'note') {
         gNotes += `  <circle cx="${f(el.x)}" cy="${f(el.y)}" r="10" fill="#dc2626"/>\n`;
         gNotes += `  <text x="${f(el.x)}" y="${f(el.y+4)}" text-anchor="middle" fill="#fff" font-family="sans-serif" font-size="11" font-weight="bold">${el.num}</text>\n`;
@@ -1833,7 +2040,7 @@
 <g id="voutes">\n${gVaults}</g>
 <g id="murs_fusionnes">\n${gMerged}</g>
 <g id="murs_individuels">\n${gWalls}</g>
-<g id="piliers">\n${gPiers}</g>
+<g id="baies">\n${gBaies}</g>\n<g id="ornements">\n${gOrnaments}</g>\n<g id="piliers">\n${gPiers}</g>
 <g id="annotations">\n${gNotes}</g>
 <g id="echelle">\n${gScale}</g>
 </svg>`;
@@ -1868,10 +2075,16 @@
           ? "Chapelle rayonnante : touche l'abside et tire vers l'extérieur (murs parallèles)"
           : "Abside simple : glisser entre les deux extrémités (sens horaire)",
         cut: "Découpe : glisser le long du mur ou de l'arc pour évider",
-        vault: vaultMode === 'radial'
-          ? "Voûte tournante : glisser d'un angle interne à l'angle externe opposé du déambulatoire"
-          : "Voûte droite : glisser d'un angle à l'autre de la travée",
-        pier: "Pilier : toucher pour poser ou redimensionner une pile existante",
+        vault: vaultMode === 'arch'
+          ? "Arc : glisser d'un support à l'autre pour tracer un arc en pointillés"
+          : (vaultMode === 'radial'
+              ? "Voûte tournante : glisser d'un angle interne à l'angle externe opposé"
+              : "Voûte droite : glisser d'un angle à l'autre de la travée"),
+        pier: pierStyle === 'custom'
+          ? "Pile perso : toucher pour poser (ou ✏️ Dessiner pour modifier)"
+          : "Pilier : toucher pour poser ou redimensionner une pile existante",
+        baie: "Baie : toucher directement un mur ou une abside pour insérer la baie",
+        ornament: "Ornement : toucher près de la face du mur où poser le pilastre ou la colonne",
         scale: "Ajuste en mètres (courbes et jonctions synchronisées)",
         note: "Note : toucher pour épingler une observation",
         eraser: "Gomme : toucher un élément pour le supprimer"
@@ -1940,16 +2153,19 @@
         subBar.querySelector('[data-ws]').onclick = () => { wallStyle = wallStyle === 'solid' ? 'dashed' : 'solid'; updateUI(); };
       } else if (!scaleOpen && currentTool === 'vault') {
         subBar.innerHTML = `
-          <button class="sub-btn ${vaultMode==='rect'?'active':''}" data-vm="rect">Travée droite</button>
-          <button class="sub-btn ${vaultMode==='radial'?'active':''}" data-vm="radial">Tournante (déambul.)</button>
+          <button class="sub-btn ${vaultMode==='arch'?'active':''}" data-vm="arch">Arc (---)</button>
+          <button class="sub-btn ${vaultMode==='rect'?'active':''}" data-vm="rect">Voûte droite</button>
+          <button class="sub-btn ${vaultMode==='radial'?'active':''}" data-vm="radial">Tournante</button>
         `;
         subBar.querySelectorAll('[data-vm]').forEach(b => b.onclick = () => { vaultMode = b.dataset.vm; updateUI(); });
       } else if (!scaleOpen && currentTool === 'pier') {
         const diamM = toMeters(pierSize * 2).toFixed(1);
         subBar.innerHTML = `
           <button class="sub-btn ${pierStyle==='round'?'active':''}" data-ps="round">Colonne</button>
-          <button class="sub-btn ${pierStyle==='cross'?'active':''}" data-ps="cross">Cruciforme</button>
+          <button class="sub-btn ${pierStyle==='cross'?'active':''}" data-ps="cross">Crucif.</button>
           <button class="sub-btn ${pierStyle==='square'?'active':''}" data-ps="square">Carré</button>
+          <button class="sub-btn ${pierStyle==='custom'?'active':''}" data-ps="custom">Perso</button>
+          <button class="sub-btn" id="btnDrawPier" title="Dessiner une pile personnalisée">✏️</button>
           <div class="size-stepper" title="Taille de la pile">
             <button id="btnPierMinus">−</button>
             <span>${diamM} m</span>
@@ -1957,8 +2173,40 @@
           </div>
         `;
         subBar.querySelectorAll('[data-ps]').forEach(b => b.onclick = () => { pierStyle = b.dataset.ps; updateUI(); });
+        document.getElementById('btnDrawPier').onclick = () => { pierStyle = 'custom'; openShapeModal('pier'); updateUI(); };
         document.getElementById('btnPierMinus').onclick = () => { pierSize = Math.max(3, pierSize - 1.5); updateUI(); };
         document.getElementById('btnPierPlus').onclick = () => { pierSize = Math.min(26, pierSize + 1.5); updateUI(); };
+      } else if (!scaleOpen && currentTool === 'baie') {
+        const bwM = toMeters(baieSize).toFixed(1);
+        subBar.innerHTML = `
+          <button class="sub-btn ${baieStyle==='double'?'active':''}" data-bs="double">Double ébr.</button>
+          <button class="sub-btn ${baieStyle==='splay'?'active':''}" data-bs="splay">Ébr. simple</button>
+          <button class="sub-btn ${baieStyle==='custom'?'active':''}" data-bs="custom">Perso</button>
+          <button class="sub-btn" id="btnDrawBaie" title="Dessiner une baie personnalisée">✏️</button>
+          <div class="size-stepper" title="Largeur de la baie">
+            <button id="btnBaieMinus">−</button>
+            <span>${bwM} m</span>
+            <button id="btnBaiePlus">+</button>
+          </div>
+        `;
+        subBar.querySelectorAll('[data-bs]').forEach(b => b.onclick = () => { baieStyle = b.dataset.bs; updateUI(); });
+        document.getElementById('btnDrawBaie').onclick = () => { baieStyle = 'custom'; openShapeModal('baie'); updateUI(); };
+        document.getElementById('btnBaieMinus').onclick = () => { baieSize = Math.max(8, baieSize - 2); updateUI(); };
+        document.getElementById('btnBaiePlus').onclick = () => { baieSize = Math.min(50, baieSize + 2); updateUI(); };
+      } else if (!scaleOpen && currentTool === 'ornament') {
+        const osM = toMeters(ornamentSize * 2).toFixed(1);
+        subBar.innerHTML = `
+          <button class="sub-btn ${ornamentStyle==='pilaster'?'active':''}" data-os="pilaster">Pilastre</button>
+          <button class="sub-btn ${ornamentStyle==='engaged'?'active':''}" data-os="engaged">Col. engagée</button>
+          <div class="size-stepper" title="Taille de l'ornement">
+            <button id="btnOrnMinus">−</button>
+            <span>${osM} m</span>
+            <button id="btnOrnPlus">+</button>
+          </div>
+        `;
+        subBar.querySelectorAll('[data-os]').forEach(b => b.onclick = () => { ornamentStyle = b.dataset.os; updateUI(); });
+        document.getElementById('btnOrnMinus').onclick = () => { ornamentSize = Math.max(3, ornamentSize - 1.5); updateUI(); };
+        document.getElementById('btnOrnPlus').onclick = () => { ornamentSize = Math.min(20, ornamentSize + 1.5); updateUI(); };
       } else subBar.innerHTML = '';
 
       bottomBar.innerHTML = `
@@ -1972,10 +2220,16 @@
           <svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg><span>Découpe</span>
         </button>
         <button class="tool-btn ${currentTool==='vault'?'active':''}" data-t="vault">
-          <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" stroke-dasharray="3 2" stroke-width="1.2"/><line x1="4" y1="4" x2="20" y2="20" stroke-dasharray="3 2"/><line x1="20" y1="4" x2="4" y2="20" stroke-dasharray="3 2"/></svg><span>Voûte</span>
+          <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" stroke-dasharray="3 2" stroke-width="1.2"/><line x1="4" y1="4" x2="20" y2="20" stroke-dasharray="3 2"/><line x1="20" y1="4" x2="4" y2="20" stroke-dasharray="3 2"/></svg><span>Arc/Voûte</span>
         </button>
         <button class="tool-btn ${currentTool==='pier'?'active':''}" data-t="pier">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" fill="currentColor"/></svg><span>Pilier</span>
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" fill="currentColor"/></svg><span>Piles</span>
+        </button>
+        <button class="tool-btn ${currentTool==='baie'?'active':''}" data-t="baie">
+          <svg viewBox="0 0 24 24"><line x1="3" y1="12" x2="7" y2="12" stroke-width="3"/><line x1="17" y1="12" x2="21" y2="12" stroke-width="3"/><polyline points="7,8 10,12 7,16"/><polyline points="17,8 14,12 17,16"/><line x1="10" y1="12" x2="14" y2="12"/></svg><span>Baies</span>
+        </button>
+        <button class="tool-btn ${currentTool==='ornament'?'active':''}" data-t="ornament">
+          <svg viewBox="0 0 24 24"><line x1="4" y1="16" x2="20" y2="16" stroke-width="2.5"/><path d="M8 16 A4 4 0 0 1 16 16 Z" fill="currentColor"/></svg><span>Ornement</span>
         </button>
         <button class="tool-btn ${currentTool==='scale'?'active':''}" data-t="scale">
           <svg viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg><span>Échelle</span>
@@ -2088,6 +2342,89 @@
     const rect = canvas.getBoundingClientRect();
     view = { x: rect.width / 2, y: rect.height / 2, scale: 1 };
     render();
+  };
+
+  // --- ÉDITEUR DE FORMES PERSONNALISÉES (PILES & BAIES) ---
+  const shapeModal = document.getElementById('shapeModal');
+  const shapeCanvas = document.getElementById('shapeCanvas');
+  const sCtx = shapeCanvas.getContext('2d');
+  let shapeTarget = 'pier'; // 'pier' | 'baie'
+  let tempStrokes = [];
+  let isDrawingShape = false;
+
+  function renderShapeCanvas() {
+    sCtx.clearRect(0, 0, 240, 240);
+    // Repère central
+    sCtx.strokeStyle = '#e5e0d5'; sCtx.lineWidth = 1;
+    sCtx.beginPath();
+    sCtx.moveTo(120, 0); sCtx.lineTo(120, 240);
+    sCtx.moveTo(0, 120); sCtx.lineTo(240, 120);
+    sCtx.stroke();
+    if (shapeTarget === 'baie') {
+      // Ligne horizontale représentant l'axe du mur
+      sCtx.strokeStyle = 'rgba(29, 78, 216, 0.25)'; sCtx.lineWidth = 10;
+      sCtx.beginPath(); sCtx.moveTo(0, 120); sCtx.lineTo(240, 120); sCtx.stroke();
+    }
+    sCtx.strokeStyle = '#1a1a1a'; sCtx.lineWidth = 4;
+    sCtx.lineCap = 'round'; sCtx.lineJoin = 'round';
+    tempStrokes.forEach(st => {
+      if (st.length < 2) return;
+      sCtx.beginPath();
+      sCtx.moveTo(120 + st[0].x * 100, 120 + st[0].y * 100);
+      for (let i = 1; i < st.length; i++) sCtx.lineTo(120 + st[i].x * 100, 120 + st[i].y * 100);
+      sCtx.stroke();
+    });
+  }
+
+  function openShapeModal(target) {
+    shapeTarget = target;
+    document.getElementById('shapeModalTitle').textContent =
+      target === 'pier' ? 'Dessiner une pile personnalisée' : 'Dessiner une baie personnalisée';
+    document.getElementById('shapeModalDesc').textContent =
+      target === 'pier'
+        ? 'Trace au doigt la section de ta pile autour du centre.'
+        : 'Trace ta baie le long du mur bleu horizontal (ébrasements, meneau...).';
+    tempStrokes = JSON.parse(JSON.stringify(target === 'pier' ? customPierStrokes : customBaieStrokes));
+    shapeModal.classList.add('open');
+    renderShapeCanvas();
+  }
+
+  function getShapePt(e) {
+    const r = shapeCanvas.getBoundingClientRect();
+    return {
+      x: ((e.clientX - r.left) * (240 / r.width) - 120) / 100,
+      y: ((e.clientY - r.top) * (240 / r.height) - 120) / 100
+    };
+  }
+
+  shapeCanvas.addEventListener('pointerdown', e => {
+    shapeCanvas.setPointerCapture(e.pointerId);
+    isDrawingShape = true;
+    tempStrokes.push([getShapePt(e)]);
+    renderShapeCanvas();
+  });
+  shapeCanvas.addEventListener('pointermove', e => {
+    if (!isDrawingShape) return;
+    const pt = getShapePt(e);
+    const cur = tempStrokes[tempStrokes.length - 1];
+    const last = cur[cur.length - 1];
+    if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) > 0.03) {
+      cur.push(pt);
+      renderShapeCanvas();
+    }
+  });
+  shapeCanvas.addEventListener('pointerup', () => { isDrawingShape = false; });
+  shapeCanvas.addEventListener('pointercancel', () => { isDrawingShape = false; });
+
+  document.getElementById('shapeClear').onclick = () => { tempStrokes = []; renderShapeCanvas(); };
+  document.getElementById('shapeCancel').onclick = () => shapeModal.classList.remove('open');
+  document.getElementById('shapeSave').onclick = () => {
+    const clean = tempStrokes.filter(st => st.length >= 2);
+    if (shapeTarget === 'pier') customPierStrokes = clean;
+    else customBaieStrokes = clean;
+    persistLocal();
+    shapeModal.classList.remove('open');
+    showToast(shapeTarget === 'pier' ? 'Forme de pile enregistrée' : 'Forme de baie enregistrée');
   };
 
   loadLocal();
