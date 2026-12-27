@@ -377,6 +377,7 @@
   let pierSize = 7;
   let baieStyle = 'double'; // 'splay' | 'double' | 'custom'
   let baieSize = 18;
+  let baieFlip = 1; // 1 ou -1 pour inverser le sens intérieur/extérieur
   let ornamentStyle = 'pilaster'; // 'pilaster' | 'engaged'
   let ornamentSize = 7;
   let customPierStrokes = [];
@@ -1486,6 +1487,18 @@
       saveHistory(); render(); return;
     }
     if (currentTool === 'baie') {
+      // Toucher une baie existante inverse immédiatement son sens (intérieur <-> extérieur)
+      const hitBaie = hitTestElement(wPt, ['baie']);
+      if (hitBaie) {
+        hitBaie.side = -(hitBaie.side || 1);
+        if (symmetryMode && Math.abs(hitBaie.y) >= 2) {
+          const mirrorBaie = elements.find(e => e.type === 'baie' && e.id !== hitBaie.id && Math.hypot(e.x - hitBaie.x, e.y + hitBaie.y) < 6);
+          if (mirrorBaie) mirrorBaie.side = -(mirrorBaie.side || 1);
+        }
+        saveHistory(); render();
+        showToast("Sens de la baie inversé (Int. ↔ Ext.)");
+        return;
+      }
       if (baieStyle === 'custom' && customBaieStrokes.length === 0) {
         openShapeModal('baie'); return;
       }
@@ -1493,7 +1506,7 @@
       if (!att) { showToast("Touche directement un mur ou une abside pour placer une baie"); return; }
       const strokesCopy = baieStyle === 'custom' ? JSON.parse(JSON.stringify(customBaieStrokes)) : null;
       addElementWithSymmetry({
-        id: genId(), type: 'baie', x: att.x, y: att.y, angle: att.angle, side: att.side,
+        id: genId(), type: 'baie', x: att.x, y: att.y, angle: att.angle, side: (att.side || 1) * baieFlip,
         size: baieSize, style: baieStyle, strokes: strokesCopy, zone: att.zone,
         curved: att.curved || null
       });
@@ -1805,14 +1818,15 @@
       };
 
       if (el.style === 'custom' && el.strokes && el.strokes.length) {
-        // Calcul de l'emprise exacte en haut (y <= -0.1) et en bas (y >= 0.1) pour que l'évidement épouse l'ébrasement perso
+        // Calcul de l'emprise exacte en tenant compte de l'orientation (side)
         let uTL = Infinity, uTR = -Infinity, uBL = Infinity, uBR = -Infinity;
         let uMinAll = Infinity, uMaxAll = -Infinity;
         el.strokes.forEach(st => st.forEach(pt => {
           const u = pt.x * hw;
+          const sy = pt.y * side;
           uMinAll = Math.min(uMinAll, u); uMaxAll = Math.max(uMaxAll, u);
-          if (pt.y <= -0.1) { uTL = Math.min(uTL, u); uTR = Math.max(uTR, u); }
-          if (pt.y >= 0.1)  { uBL = Math.min(uBL, u); uBR = Math.max(uBR, u); }
+          if (sy <= -0.1) { uTL = Math.min(uTL, u); uTR = Math.max(uTR, u); }
+          if (sy >= 0.1)  { uBL = Math.min(uBL, u); uBR = Math.max(uBR, u); }
         }));
         if (!isFinite(uTL)) { uTL = uMinAll; uTR = uMaxAll; }
         if (!isFinite(uBL)) { uBL = uMinAll; uBR = uMaxAll; }
@@ -1825,10 +1839,10 @@
         drawPolyFill(maskPts);
         drawStrokePts(sampleSeg(uTL, -vEdge, uTR, -vEdge, 10), true);
         drawStrokePts(sampleSeg(uBL, vEdge, uBR, vEdge, 10), true);
-        // Les traits personnalisés sont mappés exactement entre y = ±0.3 (lignes bleues) -> v = ±vEdge
+        // Les traits personnalisés sont mappés exactement entre y = ±0.3 (lignes bleues) -> v = ±vEdge, inversés selon side
         el.strokes.forEach(st => {
           if (st.length < 2) return;
-          const pts = st.map(pt => proj(pt.x * hw, (pt.y / 0.3) * vEdge));
+          const pts = st.map(pt => proj(pt.x * hw, ((pt.y * side) / 0.3) * vEdge));
           drawStrokePts(pts, false);
         });
       } else if (el.style === 'splay') {
@@ -2116,10 +2130,10 @@
         if (el.style === 'custom' && el.strokes && el.strokes.length) {
           let uTL = Infinity, uTR = -Infinity, uBL = Infinity, uBR = -Infinity, uMinAll = Infinity, uMaxAll = -Infinity;
           el.strokes.forEach(st => st.forEach(pt => {
-            const u = pt.x * hw;
+            const u = pt.x * hw, sy = pt.y * side;
             uMinAll = Math.min(uMinAll, u); uMaxAll = Math.max(uMaxAll, u);
-            if (pt.y <= -0.1) { uTL = Math.min(uTL, u); uTR = Math.max(uTR, u); }
-            if (pt.y >= 0.1)  { uBL = Math.min(uBL, u); uBR = Math.max(uBR, u); }
+            if (sy <= -0.1) { uTL = Math.min(uTL, u); uTR = Math.max(uTR, u); }
+            if (sy >= 0.1)  { uBL = Math.min(uBL, u); uBR = Math.max(uBR, u); }
           }));
           if (!isFinite(uTL)) { uTL = uMinAll; uTR = uMaxAll; }
           if (!isFinite(uBL)) { uBL = uMinAll; uBR = uMaxAll; }
@@ -2129,7 +2143,7 @@
           inner += `<path d="${ptsToD(sampleSeg(uTL, -vEdge, uTR, -vEdge, 10))}" fill="none" stroke="#1a1a1a" stroke-width="0.6" stroke-dasharray="1.8,1.5"/>`;
           inner += `<path d="${ptsToD(sampleSeg(uBL, vEdge, uBR, vEdge, 10))}" fill="none" stroke="#1a1a1a" stroke-width="0.6" stroke-dasharray="1.8,1.5"/>`;
           el.strokes.filter(st => st.length >= 2).forEach(st => {
-            inner += `<path d="${ptsToD(st.map(pt => proj(pt.x * hw, (pt.y / 0.3) * vEdge)))}" fill="none" stroke="#1a1a1a" stroke-width="0.6" stroke-linecap="round"/>`;
+            inner += `<path d="${ptsToD(st.map(pt => proj(pt.x * hw, ((pt.y * side) / 0.3) * vEdge)))}" fill="none" stroke="#1a1a1a" stroke-width="0.6" stroke-linecap="round"/>`;
           });
         } else if (el.style === 'splay') {
           const vWide = -side * vEdge, vNarrow = side * vEdge, vWideM = -side * vMask, vNarrowM = side * vMask, uN = hw * 0.45;
@@ -2231,7 +2245,7 @@
         pier: pierStyle === 'custom'
           ? "Pile perso : toucher pour poser (ou ✏️ Dessiner pour modifier)"
           : "Pilier : toucher pour poser ou redimensionner une pile existante",
-        baie: "Baie : toucher directement un mur ou une abside pour insérer la baie",
+        baie: "Baie : toucher un mur pour poser, ou toucher une baie existante pour inverser son sens",
         ornament: "Ornement : toucher près de la face du mur où poser le pilastre ou la colonne",
         scale: "Ajuste en mètres (courbes et jonctions synchronisées)",
         note: "Note : toucher pour épingler une observation",
@@ -2331,6 +2345,7 @@
           <button class="sub-btn ${baieStyle==='splay'?'active':''}" data-bs="splay">Ébr. simple</button>
           <button class="sub-btn ${baieStyle==='custom'?'active':''}" data-bs="custom">Perso</button>
           <button class="sub-btn" id="btnDrawBaie" title="Dessiner une baie personnalisée">✏️</button>
+          <button class="sub-btn ${baieFlip===-1?'active':''}" id="btnFlipBaie" title="Inverser le sens intérieur/extérieur">⇄ Sens</button>
           <div class="size-stepper" title="Largeur de la baie">
             <button id="btnBaieMinus">−</button>
             <span>${bwM} m</span>
@@ -2339,6 +2354,7 @@
         `;
         subBar.querySelectorAll('[data-bs]').forEach(b => b.onclick = () => { baieStyle = b.dataset.bs; updateUI(); });
         document.getElementById('btnDrawBaie').onclick = () => { baieStyle = 'custom'; openShapeModal('baie'); updateUI(); };
+        document.getElementById('btnFlipBaie').onclick = () => { baieFlip *= -1; updateUI(); showToast(baieFlip === 1 ? 'Sens par défaut : normal' : 'Sens par défaut : inversé'); };
         document.getElementById('btnBaieMinus').onclick = () => { baieSize = Math.max(8, baieSize - 2); updateUI(); };
         document.getElementById('btnBaiePlus').onclick = () => { baieSize = Math.min(50, baieSize + 2); updateUI(); };
       } else if (!scaleOpen && currentTool === 'ornament') {
