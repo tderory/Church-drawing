@@ -126,14 +126,20 @@
 
   .sub-bar {
     position: fixed; left: 10px; bottom: 84px;
-    display: flex; gap: 6px; z-index: 15; flex-wrap: wrap; align-items: center;
-    max-width: calc(100% - 66px);
+    display: flex; flex-direction: column; gap: 5px; z-index: 15; align-items: flex-start;
+    max-width: calc(100% - 62px);
   }
+  .sub-row {
+    display: flex; gap: 5px; align-items: center; flex-wrap: nowrap;
+    overflow-x: auto; max-width: 100%; scrollbar-width: none; padding: 1px 2px;
+  }
+  .sub-row::-webkit-scrollbar { display: none; }
   .sub-btn {
-    height: 34px; padding: 0 11px; border-radius: 17px;
+    height: 32px; padding: 0 10px; border-radius: 16px;
     border: 1px solid var(--border); background: rgba(255,255,255,0.95);
-    font-size: 12px; font-weight: 600; color: var(--text);
+    font-size: 11.5px; font-weight: 600; color: var(--text);
     box-shadow: 0 2px 6px rgba(0,0,0,0.08); cursor: pointer;
+    white-space: nowrap; flex-shrink: 0;
   }
   .sub-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
   .sub-btn.z-nef.active { background: var(--nef); border-color: var(--nef); }
@@ -386,7 +392,8 @@
   let wallStyle = 'solid';
   let arcMode = 'simple'; // 'simple' | 'chapel'
   let vaultMode = 'rect'; // 'rect' | 'radial' | 'arch'
-  let pierStyle = 'round'; // 'round' | 'cross' | 'square' | 'custom'
+  let pierStyle = 'round'; // 'round' | 'cross' | 'square' | 'octagonal' | 'cantonnee' | 'cross_engaged' | 'fasciculee' | 'quadrilobee' | 'losangee' | 'ondulee' | 'custom'
+  let pierBase = 'none';   // 'none' | 'square' | 'octagonal' | 'spurs'
   let pierSize = 7;
   let baieStyle = 'double'; // 'splay' | 'double' | 'custom'
   let baieSize = 18;
@@ -1495,10 +1502,14 @@
       if (hitPier) {
         hitPier.size = pierSize;
         hitPier.style = pierStyle;
+        hitPier.base = pierBase;
         if (pierStyle === 'custom') hitPier.strokes = JSON.parse(JSON.stringify(customPierStrokes));
         if (symmetryMode && Math.abs(hitPier.y) >= 2) {
-          const mirrorPier = elements.find(e => e.type === 'pier' && Math.hypot(e.x - hitPier.x, e.y + hitPier.y) < 4);
-          if (mirrorPier) { mirrorPier.size = pierSize; mirrorPier.style = pierStyle; }
+          const mirrorPier = elements.find(e => e.type === 'pier' && e.id !== hitPier.id && Math.hypot(e.x - hitPier.x, e.y + hitPier.y) < 4);
+          if (mirrorPier) {
+            mirrorPier.size = pierSize; mirrorPier.style = pierStyle; mirrorPier.base = pierBase;
+            if (pierStyle === 'custom') mirrorPier.strokes = JSON.parse(JSON.stringify(customPierStrokes));
+          }
         }
         saveHistory(); render();
         showToast(`Pile mise à jour (${toMeters(pierSize * 2).toFixed(1)} m)`);
@@ -1509,7 +1520,7 @@
       }
       const sPt = snapPoint(wPt);
       const strokesCopy = pierStyle === 'custom' ? JSON.parse(JSON.stringify(customPierStrokes)) : null;
-      addElementWithSymmetry({ id: genId(), type: 'pier', x: sPt.x, y: sPt.y, style: pierStyle, size: pierSize, strokes: strokesCopy, zone: 'autre' });
+      addElementWithSymmetry({ id: genId(), type: 'pier', x: sPt.x, y: sPt.y, style: pierStyle, base: pierBase, size: pierSize, strokes: strokesCopy, zone: 'autre' });
       saveHistory(); render(); return;
     }
     if (currentTool === 'baie') {
@@ -1702,6 +1713,230 @@
     return '#1a1a1a';
   }
 
+  // --- GÉOMÉTRIE PARTAGÉE (CANVAS + SVG) DES PILES, SOCLES ET BAIES ---
+  function buildPierData(el) {
+    const x = el.x, y = el.y, s = el.size || 7, st = el.style || 'round', base = el.base || 'none';
+    const basePolys = []; // contours fins (socles)
+    const baseLines = []; // traits fins (griffes)
+    const fillCircles = [];
+    const fillRects = [];
+    const fillPolys = [];
+
+    // 1. Socle / base en trait fin autour de la pile
+    if (base === 'square' || base === 'spurs') {
+      const bs = s * 1.32;
+      basePolys.push([
+        { x: x - bs, y: y - bs }, { x: x + bs, y: y - bs },
+        { x: x + bs, y: y + bs }, { x: x - bs, y: y + bs }
+      ]);
+      if (base === 'spurs') {
+        const inn = s * 0.72;
+        [[-1,-1],[1,-1],[1,1],[-1,1]].forEach(([dx, dy]) => {
+          baseLines.push([{ x: x + dx * inn, y: y + dy * inn }, { x: x + dx * bs, y: y + dy * bs }]);
+        });
+      }
+    } else if (base === 'octagonal') {
+      const br = s * 1.38, pts = [];
+      for (let i = 0; i < 8; i++) {
+        const a = i * (Math.PI / 4) + Math.PI / 8;
+        pts.push({ x: x + Math.cos(a) * br, y: y + Math.sin(a) * br });
+      }
+      basePolys.push(pts);
+    }
+
+    // 2. Massif de la pile (silhouettes nettes et lisibles à l'échelle du plan)
+    if (st === 'round') {
+      fillCircles.push({ cx: x, cy: y, r: s });
+    } else if (st === 'square') {
+      const hs = s * 0.88;
+      fillRects.push({ x: x - hs, y: y - hs, w: hs * 2, h: hs * 2 });
+    } else if (st === 'octagonal') {
+      const r = s * 1.06, pts = [];
+      for (let i = 0; i < 8; i++) {
+        const a = i * (Math.PI / 4) + Math.PI / 8;
+        pts.push({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r });
+      }
+      fillPolys.push(pts);
+    } else if (st === 'cantonnee') {
+      fillCircles.push({ cx: x, cy: y, r: s * 0.72 });
+      const d = s * 0.84, r = s * 0.34;
+      [[d,0],[-d,0],[0,d],[0,-d]].forEach(([dx, dy]) => fillCircles.push({ cx: x + dx, cy: y + dy, r }));
+    } else if (st === 'cross_engaged') {
+      const armL = s * 1.05, armW = s * 0.46;
+      fillRects.push({ x: x - armL, y: y - armW, w: armL * 2, h: armW * 2 });
+      fillRects.push({ x: x - armW, y: y - armL, w: armW * 2, h: armL * 2 });
+      const r = s * 0.34;
+      [[armL,0],[-armL,0],[0,armL],[0,-armL]].forEach(([dx, dy]) => fillCircles.push({ cx: x + dx, cy: y + dy, r }));
+    } else if (st === 'fasciculee') {
+      fillCircles.push({ cx: x, cy: y, r: s * 0.76 });
+      const d = s * 0.82, r = s * 0.27;
+      for (let i = 0; i < 8; i++) {
+        const a = i * (Math.PI / 4);
+        fillCircles.push({ cx: x + Math.cos(a) * d, cy: y + Math.sin(a) * d, r });
+      }
+    } else if (st === 'quadrilobee') {
+      const d = s * 0.52, r = s * 0.56;
+      fillCircles.push({ cx: x, cy: y, r: s * 0.45 });
+      [[d,0],[-d,0],[0,d],[0,-d]].forEach(([dx, dy]) => fillCircles.push({ cx: x + dx, cy: y + dy, r }));
+    } else if (st === 'losangee') {
+      const d = s * 1.18, r = s * 0.22;
+      fillPolys.push([{ x, y: y - d }, { x: x + d, y }, { x, y: y + d }, { x: x - d, y }]);
+      [[d*0.95,0],[-d*0.95,0],[0,d*0.95],[0,-d*0.95]].forEach(([dx, dy]) => fillCircles.push({ cx: x + dx, cy: y + dy, r }));
+    } else if (st === 'ondulee') {
+      const pts = [], N = 48;
+      for (let i = 0; i < N; i++) {
+        const a = (i / N) * Math.PI * 2;
+        const r = s * (0.88 + 0.18 * Math.cos(8 * a));
+        pts.push({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r });
+      }
+      fillPolys.push(pts);
+    } else if (st !== 'custom') {
+      // 'cross' par défaut
+      const armL = s * 1.3, armW = s * 0.5;
+      fillRects.push({ x: x - armL, y: y - armW, w: armL * 2, h: armW * 2 });
+      fillRects.push({ x: x - armW, y: y - armL, w: armW * 2, h: armL * 2 });
+    }
+    return { basePolys, baseLines, fillCircles, fillRects, fillPolys };
+  }
+
+  function buildBaieData(el) {
+    const w = el.size || 18, hw = w / 2, vEdge = 3.2, vMask = 3.55, side = el.side || 1;
+    const proj = (u, v) => {
+      if (el.curved) {
+        const c = el.curved, rAvg = Math.max(10, (c.rx + c.ry) / 2), a = c.ang + u / rAvg;
+        return { x: c.cx + (c.rx + v) * Math.cos(a), y: c.cy + (c.ry + v) * Math.sin(a) };
+      }
+      const ca = Math.cos(el.angle || 0), sa = Math.sin(el.angle || 0);
+      return { x: el.x + u * ca - v * sa, y: el.y + u * sa + v * ca };
+    };
+    const sampleSeg = (u1, v1, u2, v2, steps = 8) => {
+      const out = [], n = el.curved ? steps : 1;
+      for (let i = 0; i <= n; i++) { const t = i / n; out.push(proj(u1 + (u2 - u1) * t, v1 + (v2 - v1) * t)); }
+      return out;
+    };
+
+    let maskPts = [];
+    const strokes = []; // { pts, dashed }
+    const dots = [];    // { x, y, r }
+
+    if (el.style === 'custom' && el.strokes && el.strokes.length) {
+      let uTL = Infinity, uTR = -Infinity, uBL = Infinity, uBR = -Infinity, uMinAll = Infinity, uMaxAll = -Infinity;
+      el.strokes.forEach(st => st.forEach(pt => {
+        const u = pt.x * hw, sy = pt.y * side;
+        uMinAll = Math.min(uMinAll, u); uMaxAll = Math.max(uMaxAll, u);
+        if (sy <= -0.1) { uTL = Math.min(uTL, u); uTR = Math.max(uTR, u); }
+        if (sy >= 0.1)  { uBL = Math.min(uBL, u); uBR = Math.max(uBR, u); }
+      }));
+      if (!isFinite(uTL)) { uTL = uMinAll; uTR = uMaxAll; }
+      if (!isFinite(uBL)) { uBL = uMinAll; uBR = uMaxAll; }
+      if (!isFinite(uTL)) { uTL = -hw; uTR = hw; uBL = -hw; uBR = hw; }
+      maskPts = [...sampleSeg(uTL, -vMask, uTR, -vMask, 10), ...sampleSeg(uBR, vMask, uBL, vMask, 10)];
+      strokes.push({ pts: sampleSeg(uTL, -vEdge, uTR, -vEdge, 10), dashed: true });
+      strokes.push({ pts: sampleSeg(uBL, vEdge, uBR, vEdge, 10), dashed: true });
+      el.strokes.filter(st => st.length >= 2).forEach(st => {
+        strokes.push({ pts: st.map(pt => proj(pt.x * hw, ((pt.y * side) / 0.3) * vEdge)), dashed: false });
+      });
+    } else if (el.style === 'splay') {
+      const vWide = -side * vEdge, vNarrow = side * vEdge, vWideM = -side * vMask, vNarrowM = side * vMask, uN = hw * 0.45;
+      maskPts = [...sampleSeg(-hw, vWideM, hw, vWideM, 10), proj(uN, vNarrowM), ...sampleSeg(uN, vNarrowM, -uN, vNarrowM, 6)];
+      strokes.push({ pts: sampleSeg(-hw, vWide, hw, vWide, 10), dashed: true });
+      strokes.push({ pts: sampleSeg(-uN, vNarrow, uN, vNarrow, 6), dashed: true });
+      strokes.push({ pts: [proj(-hw, vWide), proj(-uN, vNarrow)], dashed: true });
+      strokes.push({ pts: [proj(hw, vWide), proj(uN, vNarrow)], dashed: true });
+    } else if (el.style === 'colonnettes') {
+      // Ébrasement intérieur (-side) + ressaut extérieur (side) logeant 2 colonnettes lisibles
+      const vIn = -side * vEdge, vOut = side * vEdge, vInM = -side * vMask, vOutM = side * vMask;
+      const uMid = hw * 0.46, uCol = hw * 0.88;
+      maskPts = [
+        ...sampleSeg(-hw, vInM, hw, vInM, 10),
+        proj(uMid, 0), proj(uCol, vOutM),
+        ...sampleSeg(uCol, vOutM, -uCol, vOutM, 8),
+        proj(-uMid, 0)
+      ];
+      strokes.push({ pts: sampleSeg(-hw, vIn, hw, vIn, 10), dashed: true });
+      strokes.push({ pts: sampleSeg(-uCol, vOut, uCol, vOut, 8), dashed: true });
+      strokes.push({ pts: [proj(-hw, vIn), proj(-uMid, 0), proj(-uCol, vOut)], dashed: true });
+      strokes.push({ pts: [proj(hw, vIn), proj(uMid, 0), proj(uCol, vOut)], dashed: true });
+      strokes.push({ pts: sampleSeg(-uMid, 0, uMid, 0, 6), dashed: false });
+      const rCol = Math.max(0.95, Math.min(1.45, w * 0.068));
+      const cL = proj(-hw * 0.72, side * 1.9), cR = proj(hw * 0.72, side * 1.9);
+      dots.push({ x: cL.x, y: cL.y, r: rCol }, { x: cR.x, y: cR.y, r: rCol });
+    } else if (el.style === 'geminee') {
+      // Double ébrasement + meneau central bien lisible divisant la baie en deux lancettes
+      const uMid = hw * 0.56;
+      maskPts = [...sampleSeg(-hw, -vMask, hw, -vMask, 10), proj(uMid, 0), ...sampleSeg(hw, vMask, -hw, vMask, 10), proj(-uMid, 0)];
+      strokes.push({ pts: sampleSeg(-hw, -vEdge, hw, -vEdge, 10), dashed: true });
+      strokes.push({ pts: sampleSeg(-hw, vEdge, hw, vEdge, 10), dashed: true });
+      strokes.push({ pts: [proj(-hw, -vEdge), proj(-uMid, 0), proj(-hw, vEdge)], dashed: true });
+      strokes.push({ pts: [proj(hw, -vEdge), proj(uMid, 0), proj(hw, vEdge)], dashed: true });
+      strokes.push({ pts: sampleSeg(-uMid, 0, uMid, 0, 6), dashed: false });
+      const mPt = proj(0, 0);
+      dots.push({ x: mPt.x, y: mPt.y, r: Math.max(1.15, Math.min(1.8, w * 0.085)) });
+    } else if (el.style === 'portail') {
+      // Portail à 2 ressauts nets en escalier (sans vitrage) + colonnettes d'angle
+      const vIn = -side * vEdge, vOut = side * vEdge, vInM = -side * vMask, vOutM = side * vMask;
+      const u0 = hw * 0.42, u1 = hw * 0.70, u2 = hw;
+      maskPts = [
+        ...sampleSeg(-u0, vInM, u0, vInM, 6),
+        proj(u0, 0), proj(u1, 0), proj(u1, side * 1.6), proj(u2, side * 1.6),
+        ...sampleSeg(u2, vOutM, -u2, vOutM, 10),
+        proj(-u2, side * 1.6), proj(-u1, side * 1.6), proj(-u1, 0), proj(-u0, 0)
+      ];
+      strokes.push({ pts: sampleSeg(-u0, vIn, u0, vIn, 6), dashed: true });
+      strokes.push({ pts: sampleSeg(-u2, vOut, u2, vOut, 10), dashed: true });
+      strokes.push({ pts: [proj(-u0, vIn), proj(-u0, 0), proj(-u1, 0), proj(-u1, side * 1.6), proj(-u2, side * 1.6), proj(-u2, vOut)], dashed: false });
+      strokes.push({ pts: [proj(u0, vIn), proj(u0, 0), proj(u1, 0), proj(u1, side * 1.6), proj(u2, side * 1.6), proj(u2, vOut)], dashed: false });
+      const rC = Math.max(0.75, Math.min(1.15, w * 0.052));
+      [[-0.56, 0.85], [0.56, 0.85], [-0.85, 2.35], [0.85, 2.35]].forEach(([fu, dv]) => {
+        const pt = proj(hw * fu, side * dv);
+        dots.push({ x: pt.x, y: pt.y, r: rC });
+      });
+    } else if (el.style === 'feuillure') {
+      // Ébrasement intérieur (-side) + feuillure droite en retrait vers l'extérieur (side)
+      const vIn = -side * vEdge, vOut = side * vEdge, vInM = -side * vMask, vOutM = side * vMask;
+      const uStep = hw * 0.60, uOut = hw * 0.44;
+      maskPts = [
+        ...sampleSeg(-hw, vInM, hw, vInM, 10),
+        proj(uStep, 0), proj(uOut, 0),
+        ...sampleSeg(uOut, vOutM, -uOut, vOutM, 6),
+        proj(-uOut, 0), proj(-uStep, 0)
+      ];
+      strokes.push({ pts: sampleSeg(-hw, vIn, hw, vIn, 10), dashed: true });
+      strokes.push({ pts: sampleSeg(-uOut, vOut, uOut, vOut, 6), dashed: true });
+      strokes.push({ pts: [proj(-hw, vIn), proj(-uStep, 0), proj(-uOut, 0), proj(-uOut, vOut)], dashed: false });
+      strokes.push({ pts: [proj(hw, vIn), proj(uStep, 0), proj(uOut, 0), proj(uOut, vOut)], dashed: false });
+      strokes.push({ pts: sampleSeg(-uOut, 0, uOut, 0, 6), dashed: true });
+    } else if (el.style === 'lancette') {
+      // Fente de jour très étroite (side) à fort ébrasement intérieur (-side)
+      const vWide = -side * vEdge, vNarrow = side * vEdge, vWideM = -side * vMask, vNarrowM = side * vMask;
+      const uN = hw * 0.20;
+      maskPts = [...sampleSeg(-hw, vWideM, hw, vWideM, 10), proj(uN, vNarrowM), ...sampleSeg(uN, vNarrowM, -uN, vNarrowM, 4)];
+      strokes.push({ pts: sampleSeg(-hw, vWide, hw, vWide, 10), dashed: true });
+      strokes.push({ pts: sampleSeg(-uN, vNarrow, uN, vNarrow, 4), dashed: false });
+      strokes.push({ pts: [proj(-hw, vWide), proj(-uN, vNarrow)], dashed: true });
+      strokes.push({ pts: [proj(hw, vWide), proj(uN, vNarrow)], dashed: true });
+    } else if (el.style === 'dissymetrique') {
+      // Un tableau presque droit (-hw*0.52) et l'autre fortement ébrasé (+hw)
+      const vWide = -side * vEdge, vNarrow = side * vEdge, vWideM = -side * vMask, vNarrowM = side * vMask;
+      const uLIn = -hw * 0.56, uLOut = -hw * 0.44, uRIn = hw, uROut = hw * 0.44;
+      maskPts = [...sampleSeg(uLIn, vWideM, uRIn, vWideM, 10), proj(uROut, vNarrowM), ...sampleSeg(uROut, vNarrowM, uLOut, vNarrowM, 6)];
+      strokes.push({ pts: sampleSeg(uLIn, vWide, uRIn, vWide, 10), dashed: true });
+      strokes.push({ pts: sampleSeg(uLOut, vNarrow, uROut, vNarrow, 6), dashed: true });
+      strokes.push({ pts: [proj(uLIn, vWide), proj(uLOut, vNarrow)], dashed: true });
+      strokes.push({ pts: [proj(uRIn, vWide), proj(uROut, vNarrow)], dashed: true });
+    } else {
+      // 'double' (double ébrasement) par défaut
+      const uMid = hw * 0.42;
+      maskPts = [...sampleSeg(-hw, -vMask, hw, -vMask, 10), proj(uMid, 0), ...sampleSeg(hw, vMask, -hw, vMask, 10), proj(-uMid, 0)];
+      strokes.push({ pts: sampleSeg(-hw, -vEdge, hw, -vEdge, 10), dashed: true });
+      strokes.push({ pts: sampleSeg(-hw, vEdge, hw, vEdge, 10), dashed: true });
+      strokes.push({ pts: [proj(-hw, -vEdge), proj(-uMid, 0), proj(-hw, vEdge)], dashed: true });
+      strokes.push({ pts: [proj(hw, -vEdge), proj(uMid, 0), proj(hw, vEdge)], dashed: true });
+      strokes.push({ pts: sampleSeg(-uMid, 0, uMid, 0, 6), dashed: true });
+    }
+    return { maskPts, strokes, dots };
+  }
+
   function drawElement(el, isPreview = false) {
     ctx.save();
     if (isPreview) ctx.globalAlpha = 0.65;
@@ -1780,13 +2015,21 @@
     else if (el.type === 'pier') {
       const s = el.size || 7;
       const col = (scaleOpen && el.zone) ? (ZONE_COLORS[el.zone] || '#1a1a1a') : '#1a1a1a';
+      const pd = buildPierData(el);
+      // Socle en contour fin
+      if (pd.basePolys.length || pd.baseLines.length) {
+        ctx.strokeStyle = col; ctx.lineWidth = 0.85; ctx.lineJoin = 'miter'; ctx.setLineDash([]);
+        pd.basePolys.forEach(pts => {
+          ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y);
+          for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+          ctx.closePath(); ctx.stroke();
+        });
+        pd.baseLines.forEach(([p1, p2]) => {
+          ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+        });
+      }
       ctx.fillStyle = col; ctx.strokeStyle = col;
-      if (el.style === 'round') {
-        ctx.beginPath(); ctx.arc(el.x, el.y, s, 0, Math.PI * 2); ctx.fill();
-      } else if (el.style === 'square') {
-        const hs = s * 0.88;
-        ctx.fillRect(el.x - hs, el.y - hs, hs * 2, hs * 2);
-      } else if (el.style === 'custom' && el.strokes && el.strokes.length) {
+      if (el.style === 'custom' && el.strokes && el.strokes.length) {
         ctx.lineWidth = Math.max(1.5, s * 0.22);
         ctx.lineCap = 'round'; ctx.lineJoin = 'round';
         el.strokes.forEach(st => {
@@ -1797,118 +2040,37 @@
           ctx.stroke();
         });
       } else {
-        const armL = s * 1.3;
-        const armW = s * 0.5;
-        ctx.fillRect(el.x - armL, el.y - armW, armL * 2, armW * 2);
-        ctx.fillRect(el.x - armW, el.y - armL, armW * 2, armL * 2);
+        pd.fillRects.forEach(r => ctx.fillRect(r.x, r.y, r.w, r.h));
+        pd.fillCircles.forEach(c => { ctx.beginPath(); ctx.arc(c.cx, c.cy, c.r, 0, Math.PI * 2); ctx.fill(); });
+        pd.fillPolys.forEach(pts => {
+          ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y);
+          for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+          ctx.closePath(); ctx.fill();
+        });
       }
     }
     else if (el.type === 'baie') {
-      const w = el.size || 18;
-      const hw = w / 2;
-      const vEdge = 3.2;   // parements affleurants (3.2 + 0.3 = 3.5 = exactement le bord du mur de 7px)
-      const vMask = 3.55;  // masque exactement calé sur l'épaisseur du mur sans dépasser
-      const side = el.side || 1;
-
-      const proj = (u, v) => {
-        if (el.curved) {
-          const c = el.curved;
-          const rAvg = Math.max(10, (c.rx + c.ry) / 2);
-          const a = c.ang + u / rAvg;
-          return { x: c.cx + (c.rx + v) * Math.cos(a), y: c.cy + (c.ry + v) * Math.sin(a) };
-        }
-        const ca = Math.cos(el.angle || 0), sa = Math.sin(el.angle || 0);
-        return { x: el.x + u * ca - v * sa, y: el.y + u * sa + v * ca };
-      };
-
-      const sampleSeg = (u1, v1, u2, v2, steps = 8) => {
-        const out = [];
-        const n = el.curved ? steps : 1;
-        for (let i = 0; i <= n; i++) {
-          const t = i / n;
-          out.push(proj(u1 + (u2 - u1) * t, v1 + (v2 - v1) * t));
-        }
-        return out;
-      };
-
-      const drawPolyFill = (pts) => {
-        if (pts.length < 3) return;
+      const bd = buildBaieData(el);
+      if (bd.maskPts.length >= 3) {
         ctx.fillStyle = '#f8f6f1';
         ctx.beginPath();
-        ctx.moveTo(pts[0].x, pts[0].y);
-        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+        ctx.moveTo(bd.maskPts[0].x, bd.maskPts[0].y);
+        for (let i = 1; i < bd.maskPts.length; i++) ctx.lineTo(bd.maskPts[i].x, bd.maskPts[i].y);
         ctx.closePath();
         ctx.fill();
-      };
-
-      const drawStrokePts = (pts, dashed = true) => {
-        if (pts.length < 2) return;
-        ctx.strokeStyle = '#1a1a1a';
-        ctx.lineWidth = 0.6;
-        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-        ctx.setLineDash(dashed ? [1.8, 1.5] : []);
+      }
+      ctx.strokeStyle = '#1a1a1a'; ctx.lineWidth = 0.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      bd.strokes.forEach(s => {
+        if (s.pts.length < 2) return;
+        ctx.setLineDash(s.dashed ? [1.8, 1.5] : []);
         ctx.beginPath();
-        ctx.moveTo(pts[0].x, pts[0].y);
-        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+        ctx.moveTo(s.pts[0].x, s.pts[0].y);
+        for (let i = 1; i < s.pts.length; i++) ctx.lineTo(s.pts[i].x, s.pts[i].y);
         ctx.stroke();
-      };
-
-      if (el.style === 'custom' && el.strokes && el.strokes.length) {
-        // Calcul de l'emprise exacte en tenant compte de l'orientation (side)
-        let uTL = Infinity, uTR = -Infinity, uBL = Infinity, uBR = -Infinity;
-        let uMinAll = Infinity, uMaxAll = -Infinity;
-        el.strokes.forEach(st => st.forEach(pt => {
-          const u = pt.x * hw;
-          const sy = pt.y * side;
-          uMinAll = Math.min(uMinAll, u); uMaxAll = Math.max(uMaxAll, u);
-          if (sy <= -0.1) { uTL = Math.min(uTL, u); uTR = Math.max(uTR, u); }
-          if (sy >= 0.1)  { uBL = Math.min(uBL, u); uBR = Math.max(uBR, u); }
-        }));
-        if (!isFinite(uTL)) { uTL = uMinAll; uTR = uMaxAll; }
-        if (!isFinite(uBL)) { uBL = uMinAll; uBR = uMaxAll; }
-        if (!isFinite(uTL)) { uTL = -hw; uTR = hw; uBL = -hw; uBR = hw; }
-
-        const maskPts = [
-          ...sampleSeg(uTL, -vMask, uTR, -vMask, 10),
-          ...sampleSeg(uBR, vMask, uBL, vMask, 10)
-        ];
-        drawPolyFill(maskPts);
-        drawStrokePts(sampleSeg(uTL, -vEdge, uTR, -vEdge, 10), true);
-        drawStrokePts(sampleSeg(uBL, vEdge, uBR, vEdge, 10), true);
-        // Les traits personnalisés sont mappés exactement entre y = ±0.3 (lignes bleues) -> v = ±vEdge, inversés selon side
-        el.strokes.forEach(st => {
-          if (st.length < 2) return;
-          const pts = st.map(pt => proj(pt.x * hw, ((pt.y * side) / 0.3) * vEdge));
-          drawStrokePts(pts, false);
-        });
-      } else if (el.style === 'splay') {
-        const vWide = -side * vEdge, vNarrow = side * vEdge;
-        const vWideM = -side * vMask, vNarrowM = side * vMask;
-        const uN = hw * 0.45;
-        const maskPts = [
-          ...sampleSeg(-hw, vWideM, hw, vWideM, 10),
-          proj(uN, vNarrowM),
-          ...sampleSeg(uN, vNarrowM, -uN, vNarrowM, 6)
-        ];
-        drawPolyFill(maskPts);
-        drawStrokePts(sampleSeg(-hw, vWide, hw, vWide, 10), true);
-        drawStrokePts(sampleSeg(-uN, vNarrow, uN, vNarrow, 6), true);
-        drawStrokePts([proj(-hw, vWide), proj(-uN, vNarrow)], true);
-        drawStrokePts([proj(hw, vWide), proj(uN, vNarrow)], true);
-      } else {
-        const uMid = hw * 0.42;
-        const maskPts = [
-          ...sampleSeg(-hw, -vMask, hw, -vMask, 10),
-          proj(uMid, 0),
-          ...sampleSeg(hw, vMask, -hw, vMask, 10),
-          proj(-uMid, 0)
-        ];
-        drawPolyFill(maskPts);
-        drawStrokePts(sampleSeg(-hw, -vEdge, hw, -vEdge, 10), true);
-        drawStrokePts(sampleSeg(-hw, vEdge, hw, vEdge, 10), true);
-        drawStrokePts([proj(-hw, -vEdge), proj(-uMid, 0), proj(-hw, vEdge)], true);
-        drawStrokePts([proj(hw, -vEdge), proj(uMid, 0), proj(hw, vEdge)], true);
-        drawStrokePts(sampleSeg(-uMid, 0, uMid, 0, 6), true);
+      });
+      if (bd.dots.length) {
+        ctx.fillStyle = '#1a1a1a';
+        bd.dots.forEach(d => { ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2); ctx.fill(); });
       }
     }
     else if (el.type === 'ornament') {
@@ -2142,84 +2304,37 @@
         const dash = el.style === 'dashed' ? ' stroke-dasharray="8,8" stroke-width="4"' : ' stroke-width="7"';
         gWalls += `  <path d="M ${f(el.x1)} ${f(el.y1)} A ${f(g.rx)} ${f(g.ry)} 0 ${largeArc} 1 ${f(el.x2)} ${f(el.y2)}" fill="none" stroke="#1a1a1a" stroke-linecap="round"${dash}/>\n`;
       } else if (el.type === 'pier') {
-        const s = el.size || 7;
-        if (el.style === 'round') {
-          gPiers += `  <circle cx="${f(el.x)}" cy="${f(el.y)}" r="${f(s)}" fill="#1a1a1a"/>\n`;
-        } else if (el.style === 'square') {
-          const hs = s * 0.88;
-          gPiers += `  <rect x="${f(el.x-hs)}" y="${f(el.y-hs)}" width="${f(hs*2)}" height="${f(hs*2)}" fill="#1a1a1a"/>\n`;
-        } else if (el.style === 'custom' && el.strokes && el.strokes.length) {
+        const s = el.size || 7, pd = buildPierData(el);
+        const ptsToD = (pts, close = false) =>
+          `M ${f(pts[0].x)} ${f(pts[0].y)} ` + pts.slice(1).map(p => `L ${f(p.x)} ${f(p.y)}`).join(' ') + (close ? ' Z' : '');
+        let pInner = '';
+        pd.basePolys.forEach(pts => { pInner += `<path d="${ptsToD(pts, true)}" fill="none" stroke="#1a1a1a" stroke-width="0.85"/>`; });
+        pd.baseLines.forEach(([p1, p2]) => { pInner += `<line x1="${f(p1.x)}" y1="${f(p1.y)}" x2="${f(p2.x)}" y2="${f(p2.y)}" stroke="#1a1a1a" stroke-width="0.85"/>`; });
+        if (el.style === 'custom' && el.strokes && el.strokes.length) {
           const sw = Math.max(1.5, s * 0.22);
           const d = el.strokes.filter(st => st.length >= 2).map(st =>
             `M ${f(el.x + st[0].x * s * 1.3)} ${f(el.y + st[0].y * s * 1.3)} ` +
             st.slice(1).map(pt => `L ${f(el.x + pt.x * s * 1.3)} ${f(el.y + pt.y * s * 1.3)}`).join(' ')
           ).join(' ');
-          gPiers += `  <path d="${d}" fill="none" stroke="#1a1a1a" stroke-width="${f(sw)}" stroke-linecap="round" stroke-linejoin="round"/>\n`;
+          pInner += `<path d="${d}" fill="none" stroke="#1a1a1a" stroke-width="${f(sw)}" stroke-linecap="round" stroke-linejoin="round"/>`;
         } else {
-          const armL = s * 1.3, armW = s * 0.5;
-          gPiers += `  <path d="M${f(el.x-armL)} ${f(el.y-armW)}h${f(armL*2)}v${f(armW*2)}h${f(-armL*2)}z M${f(el.x-armW)} ${f(el.y-armL)}h${f(armW*2)}v${f(armL*2)}h${f(-armW*2)}z" fill="#1a1a1a"/>\n`;
+          pd.fillRects.forEach(r => { pInner += `<rect x="${f(r.x)}" y="${f(r.y)}" width="${f(r.w)}" height="${f(r.h)}" fill="#1a1a1a"/>`; });
+          pd.fillCircles.forEach(c => { pInner += `<circle cx="${f(c.cx)}" cy="${f(c.cy)}" r="${f(c.r)}" fill="#1a1a1a"/>`; });
+          pd.fillPolys.forEach(pts => { pInner += `<path d="${ptsToD(pts, true)}" fill="#1a1a1a"/>`; });
         }
+        gPiers += `  <g>${pInner}</g>\n`;
       } else if (el.type === 'baie') {
-        const w = el.size || 18, hw = w / 2, vEdge = 3.2, vMask = 3.55, side = el.side || 1;
-        const proj = (u, v) => {
-          if (el.curved) {
-            const c = el.curved, rAvg = Math.max(10, (c.rx + c.ry) / 2), a = c.ang + u / rAvg;
-            return { x: c.cx + (c.rx + v) * Math.cos(a), y: c.cy + (c.ry + v) * Math.sin(a) };
-          }
-          const ca = Math.cos(el.angle || 0), sa = Math.sin(el.angle || 0);
-          return { x: el.x + u * ca - v * sa, y: el.y + u * sa + v * ca };
-        };
-        const sampleSeg = (u1, v1, u2, v2, steps = 8) => {
-          const out = [], n = el.curved ? steps : 1;
-          for (let i = 0; i <= n; i++) { const t = i / n; out.push(proj(u1 + (u2 - u1) * t, v1 + (v2 - v1) * t)); }
-          return out;
-        };
+        const bd = buildBaieData(el);
         const ptsToD = (pts, close = false) =>
           `M ${f(pts[0].x)} ${f(pts[0].y)} ` + pts.slice(1).map(p => `L ${f(p.x)} ${f(p.y)}`).join(' ') + (close ? ' Z' : '');
-
         let inner = '';
-        if (el.style === 'custom' && el.strokes && el.strokes.length) {
-          let uTL = Infinity, uTR = -Infinity, uBL = Infinity, uBR = -Infinity, uMinAll = Infinity, uMaxAll = -Infinity;
-          el.strokes.forEach(st => st.forEach(pt => {
-            const u = pt.x * hw, sy = pt.y * side;
-            uMinAll = Math.min(uMinAll, u); uMaxAll = Math.max(uMaxAll, u);
-            if (sy <= -0.1) { uTL = Math.min(uTL, u); uTR = Math.max(uTR, u); }
-            if (sy >= 0.1)  { uBL = Math.min(uBL, u); uBR = Math.max(uBR, u); }
-          }));
-          if (!isFinite(uTL)) { uTL = uMinAll; uTR = uMaxAll; }
-          if (!isFinite(uBL)) { uBL = uMinAll; uBR = uMaxAll; }
-          if (!isFinite(uTL)) { uTL = -hw; uTR = hw; uBL = -hw; uBR = hw; }
-          const mask = [...sampleSeg(uTL, -vMask, uTR, -vMask, 10), ...sampleSeg(uBR, vMask, uBL, vMask, 10)];
-          inner += `<path d="${ptsToD(mask, true)}" fill="#ffffff"/>`;
-          inner += `<path d="${ptsToD(sampleSeg(uTL, -vEdge, uTR, -vEdge, 10))}" fill="none" stroke="#1a1a1a" stroke-width="0.6" stroke-dasharray="1.8,1.5"/>`;
-          inner += `<path d="${ptsToD(sampleSeg(uBL, vEdge, uBR, vEdge, 10))}" fill="none" stroke="#1a1a1a" stroke-width="0.6" stroke-dasharray="1.8,1.5"/>`;
-          el.strokes.filter(st => st.length >= 2).forEach(st => {
-            inner += `<path d="${ptsToD(st.map(pt => proj(pt.x * hw, ((pt.y * side) / 0.3) * vEdge)))}" fill="none" stroke="#1a1a1a" stroke-width="0.6" stroke-linecap="round"/>`;
-          });
-        } else if (el.style === 'splay') {
-          const vWide = -side * vEdge, vNarrow = side * vEdge, vWideM = -side * vMask, vNarrowM = side * vMask, uN = hw * 0.45;
-          const mask = [...sampleSeg(-hw, vWideM, hw, vWideM, 10), proj(uN, vNarrowM), ...sampleSeg(uN, vNarrowM, -uN, vNarrowM, 6)];
-          inner += `<path d="${ptsToD(mask, true)}" fill="#ffffff"/>`;
-          const strokes = [
-            sampleSeg(-hw, vWide, hw, vWide, 10),
-            sampleSeg(-uN, vNarrow, uN, vNarrow, 6),
-            [proj(-hw, vWide), proj(-uN, vNarrow)],
-            [proj(hw, vWide), proj(uN, vNarrow)]
-          ];
-          strokes.forEach(s => { inner += `<path d="${ptsToD(s)}" fill="none" stroke="#1a1a1a" stroke-width="0.6" stroke-dasharray="1.8,1.5"/>`; });
-        } else {
-          const uMid = hw * 0.42;
-          const mask = [...sampleSeg(-hw, -vMask, hw, -vMask, 10), proj(uMid, 0), ...sampleSeg(hw, vMask, -hw, vMask, 10), proj(-uMid, 0)];
-          inner += `<path d="${ptsToD(mask, true)}" fill="#ffffff"/>`;
-          const strokes = [
-            sampleSeg(-hw, -vEdge, hw, -vEdge, 10),
-            sampleSeg(-hw, vEdge, hw, vEdge, 10),
-            [proj(-hw, -vEdge), proj(-uMid, 0), proj(-hw, vEdge)],
-            [proj(hw, -vEdge), proj(uMid, 0), proj(hw, vEdge)],
-            sampleSeg(-uMid, 0, uMid, 0, 6)
-          ];
-          strokes.forEach(s => { inner += `<path d="${ptsToD(s)}" fill="none" stroke="#1a1a1a" stroke-width="0.6" stroke-dasharray="1.8,1.5"/>`; });
-        }
+        if (bd.maskPts.length >= 3) inner += `<path d="${ptsToD(bd.maskPts, true)}" fill="#ffffff"/>`;
+        bd.strokes.forEach(s => {
+          if (s.pts.length < 2) return;
+          const dashAttr = s.dashed ? ' stroke-dasharray="1.8,1.5"' : '';
+          inner += `<path d="${ptsToD(s.pts)}" fill="none" stroke="#1a1a1a" stroke-width="0.6" stroke-linecap="round" stroke-linejoin="round"${dashAttr}/>`;
+        });
+        bd.dots.forEach(d => { inner += `<circle cx="${f(d.x)}" cy="${f(d.y)}" r="${f(d.r)}" fill="#1a1a1a"/>`; });
         gBaies += `  <g>${inner}</g>\n`;
       } else if (el.type === 'ornament') {
         const s = el.size || 7, side = el.side || 1, deg = ((el.angle || 0) * 180 / Math.PI);
@@ -2357,56 +2472,77 @@
       document.getElementById('btnNextStep').onclick = () => setStep(3);
 
       if (!scaleOpen && currentTool === 'wall') {
-        subBar.innerHTML = `
+        subBar.innerHTML = `<div class="sub-row">
           <button class="sub-btn ${wallStyle==='solid'?'active':''}" data-ws="solid">Mur plein</button>
           <button class="sub-btn ${wallStyle==='dashed'?'active':''}" data-ws="dashed">Restitué (---)</button>
-        `;
+        </div>`;
         subBar.querySelectorAll('[data-ws]').forEach(b => b.onclick = () => { wallStyle = b.dataset.ws; updateUI(); });
       } else if (!scaleOpen && currentTool === 'arc') {
-        subBar.innerHTML = `
+        subBar.innerHTML = `<div class="sub-row">
           <button class="sub-btn ${arcMode==='simple'?'active':''}" data-am="simple">Abside simple</button>
           <button class="sub-btn ${arcMode==='chapel'?'active':''}" data-am="chapel">Rayonnante</button>
           <button class="sub-btn ${wallStyle==='dashed'?'active':''}" data-ws="toggle">---</button>
-        `;
+        </div>`;
         subBar.querySelectorAll('[data-am]').forEach(b => b.onclick = () => { arcMode = b.dataset.am; updateUI(); });
         subBar.querySelector('[data-ws]').onclick = () => { wallStyle = wallStyle === 'solid' ? 'dashed' : 'solid'; updateUI(); };
       } else if (!scaleOpen && currentTool === 'vault') {
-        subBar.innerHTML = `
+        subBar.innerHTML = `<div class="sub-row">
           <button class="sub-btn ${vaultMode==='arch'?'active':''}" data-vm="arch">Arc (---)</button>
           <button class="sub-btn ${vaultMode==='rect'?'active':''}" data-vm="rect">Voûte droite</button>
           <button class="sub-btn ${vaultMode==='radial'?'active':''}" data-vm="radial">Tournante</button>
-        `;
+        </div>`;
         subBar.querySelectorAll('[data-vm]').forEach(b => b.onclick = () => { vaultMode = b.dataset.vm; updateUI(); });
       } else if (!scaleOpen && currentTool === 'pier') {
         const diamM = toMeters(pierSize * 2).toFixed(1);
+        const baseLabels = { none: 'Aucun', square: 'Carré', octagonal: 'Octo', spurs: 'Griffes' };
+        const baseOrder = ['none', 'square', 'octagonal', 'spurs'];
+        const pierOpts = [
+          ['round', 'Colonne'], ['cross', 'Crucif.'], ['square', 'Carré'],
+          ['octagonal', 'Octog.'], ['cantonnee', 'Cantonnée'], ['cross_engaged', 'Crucif. eng.'],
+          ['fasciculee', 'Fasciculée'], ['quadrilobee', 'Quadrilob.'], ['losangee', 'Losangée'],
+          ['ondulee', 'Ondulée'], ['custom', 'Perso']
+        ];
         subBar.innerHTML = `
-          <button class="sub-btn ${pierStyle==='round'?'active':''}" data-ps="round">Colonne</button>
-          <button class="sub-btn ${pierStyle==='cross'?'active':''}" data-ps="cross">Crucif.</button>
-          <button class="sub-btn ${pierStyle==='square'?'active':''}" data-ps="square">Carré</button>
-          <button class="sub-btn ${pierStyle==='custom'?'active':''}" data-ps="custom">Perso</button>
-          <button class="sub-btn" id="btnDrawPier" title="Dessiner une pile personnalisée">✏️</button>
-          <div class="size-stepper" title="Taille de la pile">
-            <button id="btnPierMinus">−</button>
-            <span>${diamM} m</span>
-            <button id="btnPierPlus">+</button>
+          <div class="sub-row">
+            ${pierOpts.map(([k, lbl]) => `<button class="sub-btn ${pierStyle===k?'active':''}" data-ps="${k}">${lbl}</button>`).join('')}
+          </div>
+          <div class="sub-row">
+            <button class="sub-btn" id="btnDrawPier" title="Dessiner une pile personnalisée">✏️</button>
+            <button class="sub-btn ${pierBase!=='none'?'active':''}" id="btnPierBase" title="Socle / base autour de la pile">Socle : ${baseLabels[pierBase]}</button>
+            <div class="size-stepper" title="Taille de la pile">
+              <button id="btnPierMinus">−</button>
+              <span>${diamM} m</span>
+              <button id="btnPierPlus">+</button>
+            </div>
           </div>
         `;
         subBar.querySelectorAll('[data-ps]').forEach(b => b.onclick = () => { pierStyle = b.dataset.ps; updateUI(); });
         document.getElementById('btnDrawPier').onclick = () => { pierStyle = 'custom'; openShapeModal('pier'); updateUI(); };
+        document.getElementById('btnPierBase').onclick = () => {
+          pierBase = baseOrder[(baseOrder.indexOf(pierBase) + 1) % baseOrder.length];
+          updateUI();
+        };
         document.getElementById('btnPierMinus').onclick = () => { pierSize = Math.max(3, pierSize - 1.5); updateUI(); };
         document.getElementById('btnPierPlus').onclick = () => { pierSize = Math.min(26, pierSize + 1.5); updateUI(); };
       } else if (!scaleOpen && currentTool === 'baie') {
         const bwM = toMeters(baieSize).toFixed(1);
+        const baieOpts = [
+          ['double', 'Double ébr.'], ['splay', 'Ébr. simple'], ['colonnettes', 'Colonnettes'],
+          ['geminee', 'Géminée'], ['portail', 'Portail'], ['feuillure', 'Feuillure'],
+          ['lancette', 'Lancette'], ['dissymetrique', 'Dissym.'], ['custom', 'Perso']
+        ];
         subBar.innerHTML = `
-          <button class="sub-btn ${baieStyle==='double'?'active':''}" data-bs="double">Double ébr.</button>
-          <button class="sub-btn ${baieStyle==='splay'?'active':''}" data-bs="splay">Ébr. simple</button>
-          <button class="sub-btn ${baieStyle==='custom'?'active':''}" data-bs="custom">Perso</button>
-          <button class="sub-btn" id="btnDrawBaie" title="Dessiner une baie personnalisée">✏️</button>
-          <button class="sub-btn ${baieFlip===-1?'active':''}" id="btnFlipBaie" title="Inverser le sens intérieur/extérieur">⇄ Sens</button>
-          <div class="size-stepper" title="Largeur de la baie">
-            <button id="btnBaieMinus">−</button>
-            <span>${bwM} m</span>
-            <button id="btnBaiePlus">+</button>
+          <div class="sub-row">
+            ${baieOpts.map(([k, lbl]) => `<button class="sub-btn ${baieStyle===k?'active':''}" data-bs="${k}">${lbl}</button>`).join('')}
+          </div>
+          <div class="sub-row">
+            <button class="sub-btn" id="btnDrawBaie" title="Dessiner une baie personnalisée">✏️</button>
+            <button class="sub-btn ${baieFlip===-1?'active':''}" id="btnFlipBaie" title="Inverser le sens intérieur/extérieur">⇄ Sens</button>
+            <div class="size-stepper" title="Largeur de la baie">
+              <button id="btnBaieMinus">−</button>
+              <span>${bwM} m</span>
+              <button id="btnBaiePlus">+</button>
+            </div>
           </div>
         `;
         subBar.querySelectorAll('[data-bs]').forEach(b => b.onclick = () => { baieStyle = b.dataset.bs; updateUI(); });
@@ -2416,7 +2552,7 @@
         document.getElementById('btnBaiePlus').onclick = () => { baieSize = Math.min(50, baieSize + 2); updateUI(); };
       } else if (!scaleOpen && currentTool === 'ornament') {
         const osM = toMeters(ornamentSize * 2).toFixed(1);
-        subBar.innerHTML = `
+        subBar.innerHTML = `<div class="sub-row">
           <button class="sub-btn ${ornamentStyle==='pilaster'?'active':''}" data-os="pilaster">Pilastre</button>
           <button class="sub-btn ${ornamentStyle==='engaged'?'active':''}" data-os="engaged">Col. engagée</button>
           <div class="size-stepper" title="Taille de l'ornement">
@@ -2424,7 +2560,7 @@
             <span>${osM} m</span>
             <button id="btnOrnPlus">+</button>
           </div>
-        `;
+        </div>`;
         subBar.querySelectorAll('[data-os]').forEach(b => b.onclick = () => { ornamentStyle = b.dataset.os; updateUI(); });
         document.getElementById('btnOrnMinus').onclick = () => { ornamentSize = Math.max(3, ornamentSize - 1.5); updateUI(); };
         document.getElementById('btnOrnPlus').onclick = () => { ornamentSize = Math.min(20, ornamentSize + 1.5); updateUI(); };
