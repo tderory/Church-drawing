@@ -322,6 +322,35 @@
     background: #f3f4f6; border-radius: 9px; padding: 8px 10px; font-size: 11.5px;
     display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px;
   }
+  .proj-save-box {
+    display: flex; gap: 6px; margin-bottom: 10px; align-items: center;
+  }
+  .proj-save-box input {
+    flex: 1; min-width: 0; padding: 8px 10px; font-size: 13px; font-weight: 600;
+    border: 1px solid var(--border); border-radius: 8px; margin: 0; user-select: text;
+  }
+  .proj-actions-row {
+    display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px;
+  }
+  .proj-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 8px 10px; border: 1px solid #ece7dc; border-radius: 10px;
+    margin-bottom: 6px; background: #fdfcfa;
+  }
+  .proj-item.current {
+    border-color: var(--accent); background: var(--accent-bg);
+  }
+  .proj-meta { min-width: 0; flex: 1; }
+  .proj-meta b {
+    display: block; font-size: 13px; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .proj-meta span { font-size: 11px; color: var(--muted); }
+  .proj-btns { display: flex; gap: 4px; flex-shrink: 0; }
+  .proj-empty {
+    text-align: center; padding: 18px 10px; font-size: 12px; color: var(--muted);
+    border: 1px dashed var(--border); border-radius: 10px;
+  }
 </style>
 </head>
 <body>
@@ -556,6 +585,29 @@
     </div>
   </div>
 
+  <div class="modal-backdrop" id="projectsModal">
+    <div class="predraw-modal">
+      <div class="help-header">
+        <h3>💾 Projets (Sauvegarde & Chargement)</h3>
+        <button class="top-btn" id="projClose">✕</button>
+      </div>
+      <div class="predraw-body">
+        <div class="proj-save-box">
+          <input type="text" id="projNameInput" placeholder="Nom du projet (ex. La Charité XIIe s.)">
+          <button class="top-btn primary" id="btnProjSave">Enregistrer</button>
+        </div>
+        <div class="proj-actions-row">
+          <button class="top-btn" id="btnProjSaveAs" title="Créer une copie sous un nouveau nom">Enregistrer sous</button>
+          <button class="top-btn" id="btnProjNew" title="Démarrer un nouveau plan vide">＋ Nouveau</button>
+          <button class="top-btn" id="btnProjImport" title="Importer un fichier .json">📂 Importer JSON</button>
+          <input type="file" id="projFileInput" accept=".json,application/json" style="display:none;">
+        </div>
+        <div class="help-sec-title" style="margin-top:4px;">Projets enregistrés</div>
+        <div id="projList"></div>
+      </div>
+    </div>
+  </div>
+
 <script>
 (() => {
   const canvas = document.getElementById('canvas');
@@ -604,6 +656,8 @@
   // Fusion
   let selectedIds = new Set();
   let nextId = 1;
+  let currentProjectId = null;
+  let currentProjectName = '';
 
   // Caméra & Pointeurs
   let view = { x: 0, y: 0, scale: 1 };
@@ -886,7 +940,8 @@
   function persistLocal() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        elements, metersPerGrid, customPierStrokes, customBaieStrokes
+        elements, metersPerGrid, customPierStrokes, customBaieStrokes,
+        currentProjectId, currentProjectName
       }));
     } catch (e) {}
   }
@@ -906,6 +961,8 @@
       if (data.metersPerGrid > 0.1) metersPerGrid = data.metersPerGrid;
       if (Array.isArray(data.customPierStrokes)) customPierStrokes = data.customPierStrokes;
       if (Array.isArray(data.customBaieStrokes)) customBaieStrokes = data.customBaieStrokes;
+      if (data.currentProjectId) currentProjectId = data.currentProjectId;
+      if (data.currentProjectName) currentProjectName = data.currentProjectName;
     } catch (e) {}
   }
 
@@ -2862,6 +2919,7 @@
         <div class="btn-group">
           <button class="top-btn" id="btnUndo">↩</button>
           <button class="top-btn" id="btnRedo">↪</button>
+          <button class="top-btn" id="btnProjects" title="Sauvegarder ou charger un projet">💾 Projets</button>
           <button class="top-btn" id="btnPredraw" title="Tableau de mesures & pré-dessin">📐 Pré-dessin</button>
           <button class="top-btn grid-lock ${forceGrid?'active':''}" id="btnForceGrid" title="Forcer le tracé sur le quadrillage principal">⊞ Grille</button>
           <button class="top-btn danger" id="btnClear">Effacer</button>
@@ -2886,6 +2944,7 @@
           <button class="top-btn ${snapMode?'active':''}" id="btnSnap">${snapMode?'Schéma':'Terrain'}</button>
           <button class="top-btn grid-lock ${forceGrid?'active':''}" id="btnForceGrid" title="Forcer le tracé sur le quadrillage principal">⊞ Grille</button>
           <button class="top-btn ${symmetryMode?'active':''}" id="btnSym">Symétrie</button>
+          <button class="top-btn" id="btnProjects" title="Sauvegarder ou charger un projet">💾</button>
           <button class="top-btn" id="btnPredraw" title="Tableau de mesures & pré-dessin">📐</button>
           <button class="top-btn" id="btnHelpTop" title="Aide : détail de toutes les formes" style="font-weight:800; padding:0 9px;">?</button>
         </div>
@@ -3071,6 +3130,7 @@
           <button class="top-btn" id="btnRedo">↪</button>
           <button class="top-btn" id="btnSelAll">Tout sél.</button>
           <button class="top-btn" id="btnDesel">Désél.</button>
+          <button class="top-btn" id="btnProjects" title="Sauvegarder ou charger un projet">💾</button>
         </div>
         <span style="font-size:11.5px; font-weight:700; color:var(--merged);">${elements.filter(e=>e.type==='merged').length} fusion(s)</span>
       `;
@@ -3100,6 +3160,8 @@
     const bUndo = document.getElementById('btnUndo');
     const bRedo = document.getElementById('btnRedo');
     const bClear = document.getElementById('btnClear');
+    const bProjects = document.getElementById('btnProjects');
+    if (bProjects) bProjects.onclick = openProjectsModal;
     const bPredraw = document.getElementById('btnPredraw');
     if (bPredraw) bPredraw.onclick = openPredrawModal;
     const bForceGrid = document.getElementById('btnForceGrid');
@@ -3853,6 +3915,190 @@
     setStep(2);
     showToast(`Pré-dessin généré (1 carreau = ${metersPerGrid} m)`);
   };
+
+  // --- GESTIONNAIRE DE PROJETS (SAUVEGARDE, CHARGEMENT, IMPORT/EXPORT JSON) ---
+  const PROJECTS_KEY = 'plan_eglise_projects_v1';
+  const projectsModal = document.getElementById('projectsModal');
+  const projNameInput = document.getElementById('projNameInput');
+  const projListEl = document.getElementById('projList');
+  const projFileInput = document.getElementById('projFileInput');
+
+  function getSavedProjects() {
+    try {
+      const raw = localStorage.getItem(PROJECTS_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) { return []; }
+  }
+
+  function setSavedProjects(list) {
+    try { localStorage.setItem(PROJECTS_KEY, JSON.stringify(list)); } catch (e) {
+      alert("Mémoire locale pleine : exporte tes anciens projets en JSON puis supprime-les.");
+    }
+  }
+
+  function makeProjectPayload(id, name) {
+    return {
+      id, name,
+      updatedAt: new Date().toISOString(),
+      metersPerGrid,
+      elements: JSON.parse(JSON.stringify(elements)),
+      customPierStrokes: JSON.parse(JSON.stringify(customPierStrokes)),
+      customBaieStrokes: JSON.parse(JSON.stringify(customBaieStrokes))
+    };
+  }
+
+  function applyProjectPayload(proj) {
+    elements = Array.isArray(proj.elements) ? JSON.parse(JSON.stringify(proj.elements)) : [];
+    let maxId = 0;
+    elements.forEach(el => { if (el.id && el.id > maxId) maxId = el.id; });
+    nextId = maxId + 1;
+    if (proj.metersPerGrid > 0.1) metersPerGrid = proj.metersPerGrid;
+    if (Array.isArray(proj.customPierStrokes)) customPierStrokes = JSON.parse(JSON.stringify(proj.customPierStrokes));
+    if (Array.isArray(proj.customBaieStrokes)) customBaieStrokes = JSON.parse(JSON.stringify(proj.customBaieStrokes));
+    currentProjectId = proj.id || null;
+    currentProjectName = proj.name || '';
+    selectedIds.clear();
+    history = [JSON.parse(JSON.stringify(elements))];
+    historyIndex = 0;
+    persistLocal();
+    fitViewToElements();
+    updateUI();
+    render();
+  }
+
+  function formatProjDate(iso) {
+    if (!iso) return '';
+    try {
+      const d = new Date(iso);
+      return d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit' }) +
+        ' ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    } catch (e) { return ''; }
+  }
+
+  function exportProjectJSON(proj) {
+    const blob = new Blob([JSON.stringify(proj, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const safeName = (proj.name || 'plan-eglise').toLowerCase().replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '');
+    a.href = url;
+    a.download = `${safeName || 'plan-eglise'}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function renderProjectsList() {
+    const list = getSavedProjects().sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+    projListEl.innerHTML = '';
+    if (!list.length) {
+      projListEl.innerHTML = '<div class="proj-empty">Aucun projet enregistré.<br>Saisis un nom ci-dessus et appuie sur <b>Enregistrer</b>.</div>';
+      return;
+    }
+    list.forEach(proj => {
+      const isCur = proj.id === currentProjectId;
+      const row = document.createElement('div');
+      row.className = 'proj-item' + (isCur ? ' current' : '');
+      const count = Array.isArray(proj.elements) ? proj.elements.length : 0;
+      const safeTitle = (proj.name || 'Sans nom').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+      row.innerHTML = `
+        <div class="proj-meta">
+          <b>${safeTitle}${isCur ? ' • actif' : ''}</b>
+          <span>${count} élém. • ${formatProjDate(proj.updatedAt)}</span>
+        </div>
+        <div class="proj-btns">
+          <button class="top-btn primary" data-act="load">Ouvrir</button>
+          <button class="top-btn" data-act="export" title="Exporter en .json">⬇</button>
+          <button class="top-btn danger" data-act="del" title="Supprimer">🗑</button>
+        </div>
+      `;
+      row.querySelector('[data-act="load"]').onclick = () => {
+        applyProjectPayload(proj);
+        projectsModal.classList.remove('open');
+        showToast(`Projet chargé : ${proj.name}`);
+      };
+      row.querySelector('[data-act="export"]').onclick = () => exportProjectJSON(proj);
+      row.querySelector('[data-act="del"]').onclick = () => {
+        if (!confirm(`Supprimer le projet « ${proj.name} » ?`)) return;
+        const nextList = getSavedProjects().filter(p => p.id !== proj.id);
+        setSavedProjects(nextList);
+        if (currentProjectId === proj.id) { currentProjectId = null; currentProjectName = ''; persistLocal(); }
+        renderProjectsList();
+      };
+      projListEl.appendChild(row);
+    });
+  }
+
+  function saveCurrentProject(forceNew = false) {
+    const name = projNameInput.value.trim() || `Plan ${new Date().toLocaleDateString('fr-FR')}`;
+    const list = getSavedProjects();
+    let id = (!forceNew && currentProjectId) ? currentProjectId : ('proj_' + Date.now());
+    const payload = makeProjectPayload(id, name);
+    const idx = list.findIndex(p => p.id === id);
+    if (idx >= 0) list[idx] = payload;
+    else list.push(payload);
+    setSavedProjects(list);
+    currentProjectId = id;
+    currentProjectName = name;
+    projNameInput.value = name;
+    persistLocal();
+    renderProjectsList();
+    showToast(forceNew ? `Copie enregistrée : ${name}` : `Projet enregistré : ${name}`);
+  }
+
+  function openProjectsModal() {
+    projNameInput.value = currentProjectName || '';
+    renderProjectsList();
+    projectsModal.classList.add('open');
+  }
+
+  document.getElementById('projClose').onclick = () => projectsModal.classList.remove('open');
+  projectsModal.addEventListener('click', e => { if (e.target === projectsModal) projectsModal.classList.remove('open'); });
+  document.getElementById('btnProjSave').onclick = () => saveCurrentProject(false);
+  document.getElementById('btnProjSaveAs').onclick = () => saveCurrentProject(true);
+  document.getElementById('btnProjNew').onclick = () => {
+    if (elements.length && !confirm("Démarrer un nouveau plan vide ? (Pense à enregistrer le plan actuel avant.)")) return;
+    elements = []; selectedIds.clear();
+    currentProjectId = null; currentProjectName = '';
+    projNameInput.value = '';
+    history = [[]]; historyIndex = 0;
+    persistLocal();
+    const rect = canvas.getBoundingClientRect();
+    view = { x: rect.width / 2, y: rect.height / 2, scale: 1 };
+    projectsModal.classList.remove('open');
+    updateUI(); render();
+    showToast("Nouveau plan prêt");
+  };
+  document.getElementById('btnProjImport').onclick = () => { projFileInput.value = ''; projFileInput.click(); };
+  projFileInput.addEventListener('change', e => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(reader.result);
+        if (!parsed || !Array.isArray(parsed.elements)) throw new Error('Format invalide');
+        const id = 'proj_' + Date.now();
+        const name = (parsed.name || file.name.replace(/\.json$/i, '') || 'Projet importé').trim();
+        const imported = {
+          id, name,
+          updatedAt: new Date().toISOString(),
+          metersPerGrid: parsed.metersPerGrid > 0.1 ? parsed.metersPerGrid : metersPerGrid,
+          elements: parsed.elements,
+          customPierStrokes: Array.isArray(parsed.customPierStrokes) ? parsed.customPierStrokes : customPierStrokes,
+          customBaieStrokes: Array.isArray(parsed.customBaieStrokes) ? parsed.customBaieStrokes : customBaieStrokes
+        };
+        const list = getSavedProjects();
+        list.push(imported);
+        setSavedProjects(list);
+        applyProjectPayload(imported);
+        projectsModal.classList.remove('open');
+        showToast(`Projet importé : ${name}`);
+      } catch (err) {
+        alert("Impossible de lire ce fichier JSON.");
+      }
+    };
+    reader.readAsText(file);
+  });
 
   loadLocal();
   updateUI();
