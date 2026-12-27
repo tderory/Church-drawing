@@ -562,6 +562,10 @@
             <td>Largeur absidioles transept (m)</td>
             <td style="text-align:right;"><input type="number" id="pdTransAbsW" value="4.5" step="0.5" min="1.5" max="15"></td>
           </tr>
+          <tr>
+            <td>Absidioles collées (mur commun)</td>
+            <td style="text-align:right;"><input type="checkbox" id="pdTransAbsAdj" checked style="width:auto; transform:scale(1.2);"></td>
+          </tr>
 
           <tr><th colspan="2" style="color:var(--chevet);">Chevet</th></tr>
           <tr>
@@ -886,7 +890,7 @@
   }
 
   // --- CONSTRUCTION D'UNE CHAPELLE RAYONNANTE (MURS STRICTEMENT PARALLÈLES + JONCTION COURBE) ---
-  function buildRadiatingChapel(startPt, endPt, centerInfo, customHalfWidth = null) {
+  function buildRadiatingChapel(startPt, endPt, centerInfo, customHalfWidth = null, hasStraightChoir = false) {
     const dx = endPt.x - startPt.x;
     const dy = endPt.y - startPt.y;
     const totalDepth = Math.hypot(dx, dy);
@@ -909,15 +913,22 @@
     const halfWidth = customHalfWidth !== null ? customHalfWidth : Math.max(12, Math.min(totalDepth * 0.44, centerInfo ? centerInfo.r * 0.40 : 28));
     const straightLen = Math.max(10, totalDepth - halfWidth);
 
-    // Recul exact sur la courbe de l'abside pour que les deux murs parallèles touchent l'arc sans espace
+    // Recul exact sur la courbe de l'abside, mais 0 si le mur tombe sur le mur droit du chœur (x < cx)
     let inset = 0;
     if (centerInfo && centerInfo.r > halfWidth + 2) {
       inset = centerInfo.r - Math.sqrt(centerInfo.r * centerInfo.r - halfWidth * halfWidth);
     }
+    const makeBase = (sign) => {
+      const rawX = startPt.x + sign * tx * halfWidth;
+      const rawY = startPt.y + sign * ty * halfWidth;
+      if (hasStraightChoir && centerInfo && rawX < centerInfo.cx - 0.5) {
+        return { x: rawX, y: Math.sign(rawY || uy) * centerInfo.r };
+      }
+      return { x: rawX - ux * inset, y: rawY - uy * inset };
+    };
 
-    // Bases b1, b2 sur la courbe, extrémités e1, e2 strictement parallèles à l'axe radial (ux, uy)
-    const b1 = { x: startPt.x - tx * halfWidth - ux * inset, y: startPt.y - ty * halfWidth - uy * inset };
-    const b2 = { x: startPt.x + tx * halfWidth - ux * inset, y: startPt.y + ty * halfWidth - uy * inset };
+    const b1 = makeBase(-1);
+    const b2 = makeBase(1);
     const e1 = { x: startPt.x - tx * halfWidth + ux * straightLen, y: startPt.y - ty * halfWidth + uy * straightLen };
     const e2 = { x: startPt.x + tx * halfWidth + ux * straightLen, y: startPt.y + ty * halfWidth + uy * straightLen };
 
@@ -3883,20 +3894,33 @@
       addP(xTransE, -halfNef, 'transept', 7.5);
       addP(xTransE, halfNef, 'transept', 7.5);
 
-      // Absidioles orientées et échelonnées sur les bras du transept (profondeurs distinctes)
+      // Absidioles orientées et échelonnées sur les bras du transept (profondeurs distinctes, mur commun si collées)
+      const transAbsAdj = document.getElementById('pdTransAbsAdj').checked;
       if (transAbs > 0 && halfTrans > halfChevOuter + 14) {
         const armAvail = halfTrans - halfChevOuter;
-        const absR = Math.max(6, Math.min(m(transAbsW / 2), armAvail / (transAbs * 2.05)));
+        const absR = Math.max(6, Math.min(m(transAbsW / 2), armAvail / (transAbs * 2.02)));
         for (let k = 0; k < transAbs; k++) {
-          const cyAbs = halfChevOuter + armAvail * ((k + 0.5) / transAbs);
+          const cyAbs = transAbsAdj
+            ? (halfChevOuter + (2 * k + 1) * absR)
+            : (halfChevOuter + armAvail * ((k + 0.5) / transAbs));
           const depthPx = m(k === 0 ? transAbsD1 : transAbsD2);
           const straight = Math.max(0, depthPx - absR);
           const rxArc = Math.min(absR, depthPx);
           [-1, 1].forEach(sign => {
             const cy = sign * cyAbs;
+            const yInner = sign * (cyAbs - absR);
+            const yOuter = sign * (cyAbs + absR);
             if (straight > 2) {
-              addW(xTransE, cy - absR, xTransE + straight, cy - absR, 'transept');
-              addW(xTransE, cy + absR, xTransE + straight, cy + absR, 'transept');
+              // Si collées : k=0 partage le mur du chœur (si chevL > 0) ; k>0 partage le mur commun avec k-1
+              const skipInnerWall = transAbsAdj && (k === 0 ? chevL > 0 : true);
+              if (!skipInnerWall) addW(xTransE, yInner, xTransE + straight, yInner, 'transept');
+              // Si collées et k < transAbs - 1, on trace le mur commun sur la plus grande des deux profondeurs
+              let outerLen = straight;
+              if (transAbsAdj && k < transAbs - 1) {
+                const nextDepth = m(transAbsD2);
+                outerLen = Math.max(straight, Math.max(0, nextDepth - absR));
+              }
+              addW(xTransE, yOuter, xTransE + outerLen, yOuter, 'transept');
             }
             const xArc = xTransE + straight;
             elements.push({
@@ -3953,7 +3977,7 @@
         const a = chapels === 1 ? 0 : (-halfSpanRad + (i / (chapels - 1)) * (halfSpanRad * 2));
         const pStart = { x: xChevEnd + Math.cos(a) * outerR, y: Math.sin(a) * outerR };
         const pEnd = { x: xChevEnd + Math.cos(a) * (outerR + chapDepth), y: Math.sin(a) * (outerR + chapDepth) };
-        const parts = buildRadiatingChapel(pStart, pEnd, { cx: xChevEnd, cy: 0, r: outerR }, chapHalfW);
+        const parts = buildRadiatingChapel(pStart, pEnd, { cx: xChevEnd, cy: 0, r: outerR }, chapHalfW, chevL > 0);
         parts.forEach(p => elements.push(p));
       }
     }
