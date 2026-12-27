@@ -1,4 +1,4 @@
-const CACHE_NAME = 'plan-eglise-v3';
+const CACHE_NAME = 'plan-eglise-v4';
 const ASSETS = [
   './',
   './index.html',

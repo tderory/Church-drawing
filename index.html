@@ -334,6 +334,9 @@
         <button class="shape-tool-btn" data-st="circle">Cercle</button>
         <button class="shape-tool-btn" data-st="semi">½ Cercle</button>
         <button class="shape-tool-btn" data-st="free">Libre</button>
+        <button class="shape-tool-btn" id="shapeZoomIn" title="Zoomer">＋</button>
+        <button class="shape-tool-btn" id="shapeZoomOut" title="Dézoomer">－</button>
+        <button class="shape-tool-btn" id="shapeZoomReset" title="Recentrer">⌖</button>
       </div>
       <canvas id="shapeCanvas" width="240" height="240"></canvas>
       <div class="modal-actions" style="justify-content:space-between;">
@@ -566,9 +569,12 @@
         if (cp.dist < bestDist) {
           bestDist = cp.dist;
           const angle = cp.angle + Math.PI / 2; // tangente à l'arc
-          const nx = -Math.sin(angle), ny = Math.cos(angle);
+          const nx = Math.cos(cp.angle), ny = Math.sin(cp.angle); // normale radiale vers l'extérieur
           const dot = (worldPt.x - cp.x) * nx + (worldPt.y - cp.y) * ny;
-          best = { x: cp.x, y: cp.y, angle, side: dot >= 0 ? 1 : -1, zone: el.zone || 'chevet' };
+          best = {
+            x: cp.x, y: cp.y, angle, side: dot >= 0 ? 1 : -1, zone: el.zone || 'chevet',
+            curved: { cx: cp.geom.cx, cy: cp.geom.cy, rx: cp.geom.rx, ry: cp.geom.ry, ang: cp.angle }
+          };
         }
       }
     }
@@ -1048,6 +1054,7 @@
       if (el.cx !== undefined) { el.cx += dx; el.cy += dy; }
     } else if (el.type === 'pier' || el.type === 'note' || el.type === 'baie' || el.type === 'ornament') {
       el.x += dx; el.y += dy;
+      if (el.curved) { el.curved.cx += dx; el.curved.cy += dy; }
     } else if (el.type === 'merged') {
       el.parts.forEach(sub => sub.forEach(s => {
         s.x1 += dx; s.y1 += dy; s.x2 += dx; s.y2 += dy;
@@ -1174,6 +1181,7 @@
         if (scaleTarget === 'all') el.size = Math.max(3, Math.min(28, (el.size || 7) * ((sx + sy) / 2)));
       } else if (el.type === 'note' || el.type === 'baie' || el.type === 'ornament') {
         el.x = tx(el.x); el.y = ty(el.y);
+        if (el.curved) { el.curved.cx = tx(el.curved.cx); el.curved.cy = ty(el.curved.cy); el.curved.rx *= sx; el.curved.ry *= sy; }
       } else if (el.type === 'merged') {
         el.parts.forEach(sub => sub.forEach(s => {
           if (s.kind === 'arc') {
@@ -1391,7 +1399,9 @@
       if (Math.abs(el.y) >= 2) elements.push({ ...el, id: genId(), y: -el.y });
     } else if (el.type === 'baie' || el.type === 'ornament') {
       if (Math.abs(el.y) >= 2) {
-        elements.push({ ...el, id: genId(), y: -el.y, angle: -el.angle, side: -(el.side || 1) });
+        const mCurved = el.curved ? { ...el.curved, cy: -el.curved.cy, ang: -el.curved.ang } : null;
+        const mSide = el.curved ? (el.side || 1) : -(el.side || 1);
+        elements.push({ ...el, id: genId(), y: -el.y, angle: -el.angle, side: mSide, curved: mCurved });
       }
     }
   }
@@ -1484,7 +1494,8 @@
       const strokesCopy = baieStyle === 'custom' ? JSON.parse(JSON.stringify(customBaieStrokes)) : null;
       addElementWithSymmetry({
         id: genId(), type: 'baie', x: att.x, y: att.y, angle: att.angle, side: att.side,
-        size: baieSize, style: baieStyle, strokes: strokesCopy, zone: att.zone
+        size: baieSize, style: baieStyle, strokes: strokesCopy, zone: att.zone,
+        curved: att.curved || null
       });
       saveHistory(); render(); return;
     }
@@ -1746,43 +1757,99 @@
     else if (el.type === 'baie') {
       const w = el.size || 18;
       const hw = w / 2;
-      const wallH = 9;
-      ctx.translate(el.x, el.y);
-      ctx.rotate(el.angle || 0);
-      // Évidement visuel du mur
-      ctx.fillStyle = '#f8f6f1';
-      ctx.fillRect(-hw, -wallH / 2, w, wallH);
-      ctx.strokeStyle = '#1a1a1a';
-      ctx.lineWidth = 1.0;
-      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-      // Deux traits fins marquant les parements du mur
-      ctx.beginPath();
-      ctx.moveTo(-hw, -3.5); ctx.lineTo(hw, -3.5);
-      ctx.moveTo(-hw, 3.5);  ctx.lineTo(hw, 3.5);
-      ctx.stroke();
+      const hWall = 3.8; // demi-épaisseur du mur (7px)
+      const side = el.side || 1;
+
+      // Projection (u le long du mur/arc, v perpendiculaire) -> coordonnées monde
+      const proj = (u, v) => {
+        if (el.curved) {
+          const c = el.curved;
+          const rAvg = Math.max(10, (c.rx + c.ry) / 2);
+          const a = c.ang + u / rAvg;
+          return { x: c.cx + (c.rx + v) * Math.cos(a), y: c.cy + (c.ry + v) * Math.sin(a) };
+        }
+        const ca = Math.cos(el.angle || 0), sa = Math.sin(el.angle || 0);
+        return { x: el.x + u * ca - v * sa, y: el.y + u * sa + v * ca };
+      };
+
+      // Échantillonnage d'un segment (u1,v1)->(u2,v2) en points courbés
+      const sampleSeg = (u1, v1, u2, v2, steps = 8) => {
+        const out = [];
+        const n = el.curved ? steps : 1;
+        for (let i = 0; i <= n; i++) {
+          const t = i / n;
+          out.push(proj(u1 + (u2 - u1) * t, v1 + (v2 - v1) * t));
+        }
+        return out;
+      };
+
+      const drawPolyFill = (pts) => {
+        if (pts.length < 3) return;
+        ctx.fillStyle = '#f8f6f1';
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+        ctx.closePath();
+        ctx.fill();
+      };
+
+      const drawStrokePts = (pts, dashed = true) => {
+        if (pts.length < 2) return;
+        ctx.strokeStyle = '#1a1a1a';
+        ctx.lineWidth = 1.05;
+        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.setLineDash(dashed ? [2.5, 2.2] : []);
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+        ctx.stroke();
+      };
+
       if (el.style === 'custom' && el.strokes && el.strokes.length) {
+        // Évidement le long de la courbe
+        const maskPts = [
+          ...sampleSeg(-hw, -hWall - 0.5, hw, -hWall - 0.5, 10),
+          ...sampleSeg(hw, hWall + 0.5, -hw, hWall + 0.5, 10)
+        ];
+        drawPolyFill(maskPts);
+        drawStrokePts(sampleSeg(-hw, -3.5, hw, -3.5, 10), true);
+        drawStrokePts(sampleSeg(-hw, 3.5, hw, 3.5, 10), true);
         el.strokes.forEach(st => {
           if (st.length < 2) return;
-          ctx.beginPath();
-          ctx.moveTo(st[0].x * hw, st[0].y * hw);
-          for (let i = 1; i < st.length; i++) ctx.lineTo(st[i].x * hw, st[i].y * hw);
-          ctx.stroke();
+          const pts = st.map(pt => proj(pt.x * hw, pt.y * hw));
+          drawStrokePts(pts, true);
         });
       } else if (el.style === 'splay') {
-        const side = el.side || 1;
-        // Ébrasement simple
-        ctx.beginPath();
-        ctx.moveTo(-hw, -side * 3.5); ctx.lineTo(-hw * 0.45, side * 3.5);
-        ctx.moveTo(hw, -side * 3.5);  ctx.lineTo(hw * 0.45, side * 3.5);
-        ctx.moveTo(-hw * 0.45, side * 3.5); ctx.lineTo(hw * 0.45, side * 3.5);
-        ctx.stroke();
+        // Ébrasement simple : la limite latérale EST l'ébrasement (trapèze, aucun triangle rectangle vide)
+        const vWide = -side * hWall, vNarrow = side * hWall;
+        const uN = hw * 0.45;
+        const maskPts = [
+          ...sampleSeg(-hw, vWide, hw, vWide, 10),
+          proj(uN, vNarrow),
+          ...sampleSeg(uN, vNarrow, -uN, vNarrow, 6)
+        ];
+        drawPolyFill(maskPts);
+        // Parements en pointillés + ébrasements en trait fin
+        drawStrokePts(sampleSeg(-hw, vWide, hw, vWide, 10), true);
+        drawStrokePts(sampleSeg(-uN, vNarrow, uN, vNarrow, 6), true);
+        drawStrokePts([proj(-hw, vWide), proj(-uN, vNarrow)], true);
+        drawStrokePts([proj(hw, vWide), proj(uN, vNarrow)], true);
       } else {
-        // Double ébrasement
-        ctx.beginPath();
-        ctx.moveTo(-hw, -3.5); ctx.lineTo(-hw * 0.4, 0); ctx.lineTo(-hw, 3.5);
-        ctx.moveTo(hw, -3.5);  ctx.lineTo(hw * 0.4, 0);  ctx.lineTo(hw, 3.5);
-        ctx.moveTo(-hw * 0.4, 0); ctx.lineTo(hw * 0.4, 0);
-        ctx.stroke();
+        // Double ébrasement : la limite latérale EST l'ébrasement (hexagone en sablier, aucun triangle isocèle vide)
+        const uMid = hw * 0.42;
+        const maskPts = [
+          ...sampleSeg(-hw, -hWall, hw, -hWall, 10),
+          proj(uMid, 0),
+          ...sampleSeg(hw, hWall, -hw, hWall, 10),
+          proj(-uMid, 0)
+        ];
+        drawPolyFill(maskPts);
+        // Parements + ébrasements + ligne de vitrage en pointillés
+        drawStrokePts(sampleSeg(-hw, -3.5, hw, -3.5, 10), true);
+        drawStrokePts(sampleSeg(-hw, 3.5, hw, 3.5, 10), true);
+        drawStrokePts([proj(-hw, -3.5), proj(-uMid, 0), proj(-hw, 3.5)], true);
+        drawStrokePts([proj(hw, -3.5), proj(uMid, 0), proj(hw, 3.5)], true);
+        drawStrokePts(sampleSeg(-uMid, 0, uMid, 0, 6), true);
       }
     }
     else if (el.type === 'ornament') {
@@ -2019,22 +2086,57 @@
           gPiers += `  <path d="M${f(el.x-armL)} ${f(el.y-armW)}h${f(armL*2)}v${f(armW*2)}h${f(-armL*2)}z M${f(el.x-armW)} ${f(el.y-armL)}h${f(armW*2)}v${f(armL*2)}h${f(-armW*2)}z" fill="#1a1a1a"/>\n`;
         }
       } else if (el.type === 'baie') {
-        const w = el.size || 18, hw = w / 2, deg = ((el.angle || 0) * 180 / Math.PI);
-        let inner = `<rect x="${f(-hw)}" y="-4.5" width="${f(w)}" height="9" fill="#ffffff"/>`;
-        inner += `<line x1="${f(-hw)}" y1="-3.5" x2="${f(hw)}" y2="-3.5" stroke="#1a1a1a" stroke-width="1"/>`;
-        inner += `<line x1="${f(-hw)}" y1="3.5" x2="${f(hw)}" y2="3.5" stroke="#1a1a1a" stroke-width="1"/>`;
+        const w = el.size || 18, hw = w / 2, hWall = 3.8, side = el.side || 1;
+        const proj = (u, v) => {
+          if (el.curved) {
+            const c = el.curved, rAvg = Math.max(10, (c.rx + c.ry) / 2), a = c.ang + u / rAvg;
+            return { x: c.cx + (c.rx + v) * Math.cos(a), y: c.cy + (c.ry + v) * Math.sin(a) };
+          }
+          const ca = Math.cos(el.angle || 0), sa = Math.sin(el.angle || 0);
+          return { x: el.x + u * ca - v * sa, y: el.y + u * sa + v * ca };
+        };
+        const sampleSeg = (u1, v1, u2, v2, steps = 8) => {
+          const out = [], n = el.curved ? steps : 1;
+          for (let i = 0; i <= n; i++) { const t = i / n; out.push(proj(u1 + (u2 - u1) * t, v1 + (v2 - v1) * t)); }
+          return out;
+        };
+        const ptsToD = (pts, close = false) =>
+          `M ${f(pts[0].x)} ${f(pts[0].y)} ` + pts.slice(1).map(p => `L ${f(p.x)} ${f(p.y)}`).join(' ') + (close ? ' Z' : '');
+
+        let inner = '';
         if (el.style === 'custom' && el.strokes && el.strokes.length) {
-          const d = el.strokes.filter(st => st.length >= 2).map(st =>
-            `M ${f(st[0].x * hw)} ${f(st[0].y * hw)} ` + st.slice(1).map(pt => `L ${f(pt.x * hw)} ${f(pt.y * hw)}`).join(' ')
-          ).join(' ');
-          inner += `<path d="${d}" fill="none" stroke="#1a1a1a" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>`;
+          const mask = [...sampleSeg(-hw, -hWall-0.5, hw, -hWall-0.5, 10), ...sampleSeg(hw, hWall+0.5, -hw, hWall+0.5, 10)];
+          inner += `<path d="${ptsToD(mask, true)}" fill="#ffffff"/>`;
+          inner += `<path d="${ptsToD(sampleSeg(-hw, -3.5, hw, -3.5, 10))}" fill="none" stroke="#1a1a1a" stroke-width="1" stroke-dasharray="2.5,2.2"/>`;
+          inner += `<path d="${ptsToD(sampleSeg(-hw, 3.5, hw, 3.5, 10))}" fill="none" stroke="#1a1a1a" stroke-width="1" stroke-dasharray="2.5,2.2"/>`;
+          el.strokes.filter(st => st.length >= 2).forEach(st => {
+            inner += `<path d="${ptsToD(st.map(pt => proj(pt.x * hw, pt.y * hw)))}" fill="none" stroke="#1a1a1a" stroke-width="1" stroke-dasharray="2.5,2.2" stroke-linecap="round"/>`;
+          });
         } else if (el.style === 'splay') {
-          const side = el.side || 1;
-          inner += `<path d="M ${f(-hw)} ${f(-side*3.5)} L ${f(-hw*0.45)} ${f(side*3.5)} L ${f(hw*0.45)} ${f(side*3.5)} L ${f(hw)} ${f(-side*3.5)}" fill="none" stroke="#1a1a1a" stroke-width="1"/>`;
+          const vWide = -side * hWall, vNarrow = side * hWall, uN = hw * 0.45;
+          const mask = [...sampleSeg(-hw, vWide, hw, vWide, 10), proj(uN, vNarrow), ...sampleSeg(uN, vNarrow, -uN, vNarrow, 6)];
+          inner += `<path d="${ptsToD(mask, true)}" fill="#ffffff"/>`;
+          const strokes = [
+            sampleSeg(-hw, vWide, hw, vWide, 10),
+            sampleSeg(-uN, vNarrow, uN, vNarrow, 6),
+            [proj(-hw, vWide), proj(-uN, vNarrow)],
+            [proj(hw, vWide), proj(uN, vNarrow)]
+          ];
+          strokes.forEach(s => { inner += `<path d="${ptsToD(s)}" fill="none" stroke="#1a1a1a" stroke-width="1" stroke-dasharray="2.5,2.2"/>`; });
         } else {
-          inner += `<path d="M ${f(-hw)} -3.5 L ${f(-hw*0.4)} 0 L ${f(-hw)} 3.5 M ${f(hw)} -3.5 L ${f(hw*0.4)} 0 L ${f(hw)} 3.5 M ${f(-hw*0.4)} 0 L ${f(hw*0.4)} 0" fill="none" stroke="#1a1a1a" stroke-width="1"/>`;
+          const uMid = hw * 0.42;
+          const mask = [...sampleSeg(-hw, -hWall, hw, -hWall, 10), proj(uMid, 0), ...sampleSeg(hw, hWall, -hw, hWall, 10), proj(-uMid, 0)];
+          inner += `<path d="${ptsToD(mask, true)}" fill="#ffffff"/>`;
+          const strokes = [
+            sampleSeg(-hw, -3.5, hw, -3.5, 10),
+            sampleSeg(-hw, 3.5, hw, 3.5, 10),
+            [proj(-hw, -3.5), proj(-uMid, 0), proj(-hw, 3.5)],
+            [proj(hw, -3.5), proj(uMid, 0), proj(hw, 3.5)],
+            sampleSeg(-uMid, 0, uMid, 0, 6)
+          ];
+          strokes.forEach(s => { inner += `<path d="${ptsToD(s)}" fill="none" stroke="#1a1a1a" stroke-width="1" stroke-dasharray="2.5,2.2"/>`; });
         }
-        gBaies += `  <g transform="translate(${f(el.x)},${f(el.y)}) rotate(${f(deg)})">${inner}</g>\n`;
+        gBaies += `  <g>${inner}</g>\n`;
       } else if (el.type === 'ornament') {
         const s = el.size || 7, side = el.side || 1, deg = ((el.angle || 0) * 180 / Math.PI);
         let shape = '';
@@ -2381,10 +2483,11 @@
   let isDrawingShape = false;
   let shapeStart = null;
   let shapeCurr = null;
+  let shapeZoom = 1.0;
 
   function snapShapePt(pt, anchor = null) {
     if (shapeTool === 'free') return pt;
-    const stepG = 0.1; // grille de 10px sur 240px
+    const stepG = shapeZoom >= 1.8 ? 0.05 : 0.1;
     let x = Math.round(pt.x / stepG) * stepG;
     let y = Math.round(pt.y / stepG) * stepG;
     if (anchor && shapeTool === 'line') {
@@ -2433,20 +2536,23 @@
 
   function drawShapePolyline(st, color = '#1a1a1a', width = 3.5) {
     if (!st || st.length < 2) return;
+    const sc = 100 * shapeZoom;
     sCtx.strokeStyle = color; sCtx.lineWidth = width;
     sCtx.lineCap = 'round'; sCtx.lineJoin = 'round';
     sCtx.beginPath();
-    sCtx.moveTo(120 + st[0].x * 100, 120 + st[0].y * 100);
-    for (let i = 1; i < st.length; i++) sCtx.lineTo(120 + st[i].x * 100, 120 + st[i].y * 100);
+    sCtx.moveTo(120 + st[0].x * sc, 120 + st[0].y * sc);
+    for (let i = 1; i < st.length; i++) sCtx.lineTo(120 + st[i].x * sc, 120 + st[i].y * sc);
     sCtx.stroke();
   }
 
   function renderShapeCanvas() {
     sCtx.clearRect(0, 0, 240, 240);
-    // Grille régulière (20px)
+    const sc = 100 * shapeZoom;
+    const stepPx = 0.2 * sc;
+    // Grille régulière adaptée au zoom
     sCtx.strokeStyle = '#ece7dc'; sCtx.lineWidth = 1;
     sCtx.beginPath();
-    for (let g = 20; g < 240; g += 20) {
+    for (let g = 120 % stepPx; g < 240; g += stepPx) {
       sCtx.moveTo(g, 0); sCtx.lineTo(g, 240);
       sCtx.moveTo(0, g); sCtx.lineTo(240, g);
     }
@@ -2460,19 +2566,19 @@
 
     if (shapeTarget === 'baie') {
       // Repère des deux parements du mur horizontal
+      const dy = 0.25 * sc;
       sCtx.strokeStyle = 'rgba(29, 78, 216, 0.35)'; sCtx.lineWidth = 1.5;
       sCtx.beginPath();
-      sCtx.moveTo(0, 95); sCtx.lineTo(240, 95);
-      sCtx.moveTo(0, 145); sCtx.lineTo(240, 145);
+      sCtx.moveTo(0, 120 - dy); sCtx.lineTo(240, 120 - dy);
+      sCtx.moveTo(0, 120 + dy); sCtx.lineTo(240, 120 + dy);
       sCtx.stroke();
     }
 
-    tempStrokes.forEach(st => drawShapePolyline(st, '#1a1a1a', 3.5));
+    tempStrokes.forEach(st => drawShapePolyline(st, '#1a1a1a', 3.2));
 
-    // Prévisualisation de la forme géométrique en cours
     if (isDrawingShape && shapeTool !== 'free' && shapeStart && shapeCurr) {
       const prev = buildShapePrimitive(shapeTool, shapeStart, shapeCurr);
-      if (prev) drawShapePolyline(prev, '#1d4ed8', 3.0);
+      if (prev) drawShapePolyline(prev, '#1d4ed8', 2.8);
     }
   }
 
@@ -2498,11 +2604,15 @@
 
   function getShapePt(e) {
     const r = shapeCanvas.getBoundingClientRect();
+    const sc = 100 * shapeZoom;
     return {
-      x: ((e.clientX - r.left) * (240 / r.width) - 120) / 100,
-      y: ((e.clientY - r.top) * (240 / r.height) - 120) / 100
+      x: ((e.clientX - r.left) * (240 / r.width) - 120) / sc,
+      y: ((e.clientY - r.top) * (240 / r.height) - 120) / sc
     };
   }
+  document.getElementById('shapeZoomIn').onclick = () => { shapeZoom = Math.min(3.5, shapeZoom * 1.3); renderShapeCanvas(); };
+  document.getElementById('shapeZoomOut').onclick = () => { shapeZoom = Math.max(0.6, shapeZoom / 1.3); renderShapeCanvas(); };
+  document.getElementById('shapeZoomReset').onclick = () => { shapeZoom = 1.0; renderShapeCanvas(); };
 
   shapeCanvas.addEventListener('pointerdown', e => {
     shapeCanvas.setPointerCapture(e.pointerId);
