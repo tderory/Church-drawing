@@ -550,6 +550,18 @@
             <td>Absidioles sur transept (par bras)</td>
             <td style="text-align:right;"><input type="number" id="pdTransAbs" value="1" step="1" min="0" max="2"></td>
           </tr>
+          <tr>
+            <td>Profondeur absidiole int. (m)</td>
+            <td style="text-align:right;"><input type="number" id="pdTransAbsD1" value="6" step="0.5" min="1" max="25"></td>
+          </tr>
+          <tr>
+            <td>Profondeur absidiole ext. (m)</td>
+            <td style="text-align:right;"><input type="number" id="pdTransAbsD2" value="4" step="0.5" min="1" max="25"></td>
+          </tr>
+          <tr>
+            <td>Largeur absidioles transept (m)</td>
+            <td style="text-align:right;"><input type="number" id="pdTransAbsW" value="4.5" step="0.5" min="1.5" max="15"></td>
+          </tr>
 
           <tr><th colspan="2" style="color:var(--chevet);">Chevet</th></tr>
           <tr>
@@ -572,6 +584,24 @@
           <tr>
             <td>Chapelles rayonnantes</td>
             <td style="text-align:right;"><input type="number" id="pdChapels" value="0" step="1" min="0" max="5"></td>
+          </tr>
+          <tr>
+            <td>Départ / éventail chapelles</td>
+            <td style="text-align:right;">
+              <select id="pdChapelSpan">
+                <option value="180" selected>N–S complet (180°)</option>
+                <option value="150">Large (150°)</option>
+                <option value="120">Serré (120°)</option>
+              </select>
+            </td>
+          </tr>
+          <tr>
+            <td>Profondeur chapelles ray. (m)</td>
+            <td style="text-align:right;"><input type="number" id="pdChapelD" value="7" step="0.5" min="2" max="25"></td>
+          </tr>
+          <tr>
+            <td>Largeur chapelles ray. (m)</td>
+            <td style="text-align:right;"><input type="number" id="pdChapelW" value="5" step="0.5" min="1.5" max="15"></td>
           </tr>
         </table>
       </div>
@@ -856,7 +886,7 @@
   }
 
   // --- CONSTRUCTION D'UNE CHAPELLE RAYONNANTE (MURS STRICTEMENT PARALLÈLES + JONCTION COURBE) ---
-  function buildRadiatingChapel(startPt, endPt, centerInfo) {
+  function buildRadiatingChapel(startPt, endPt, centerInfo, customHalfWidth = null) {
     const dx = endPt.x - startPt.x;
     const dy = endPt.y - startPt.y;
     const totalDepth = Math.hypot(dx, dy);
@@ -876,7 +906,7 @@
     // Vecteur perpendiculaire (tangentiel)
     const tx = -uy, ty = ux;
 
-    const halfWidth = Math.max(12, Math.min(totalDepth * 0.44, centerInfo ? centerInfo.r * 0.40 : 28));
+    const halfWidth = customHalfWidth !== null ? customHalfWidth : Math.max(12, Math.min(totalDepth * 0.44, centerInfo ? centerInfo.r * 0.40 : 28));
     const straightLen = Math.max(10, totalDepth - halfWidth);
 
     // Recul exact sur la courbe de l'abside pour que les deux murs parallèles touchent l'arc sans espace
@@ -3690,7 +3720,7 @@
 
   // --- PRÉ-DESSIN PARAMÉTRIQUE & ÉCHELLE INITIALE OPTIMISÉE ---
   const predrawModal = document.getElementById('predrawModal');
-  const pdIds = ['pdGridM', 'pdNefL', 'pdNefW', 'pdNefBays', 'pdAisles', 'pdAisleW', 'pdTransW', 'pdTransD', 'pdTransAbs', 'pdChevetL', 'pdChevetW', 'pdChevetType', 'pdChapels'];
+  const pdIds = ['pdGridM', 'pdNefL', 'pdNefW', 'pdNefBays', 'pdAisles', 'pdAisleW', 'pdTransW', 'pdTransD', 'pdTransAbs', 'pdTransAbsD1', 'pdTransAbsD2', 'pdTransAbsW', 'pdChevetL', 'pdChevetW', 'pdChevetType', 'pdChapels', 'pdChapelSpan', 'pdChapelD', 'pdChapelW'];
 
   function computeOptimalGridMeters(totalLenM) {
     // Vise ~16 à 22 carreaux sur la longueur totale pour une grille confortable
@@ -3707,7 +3737,10 @@
     const transD = Math.max(0, parseFloat(document.getElementById('pdTransD').value) || 0);
     const chevL = Math.max(0, parseFloat(document.getElementById('pdChevetL').value) || 0);
     const chevW = Math.max(2, parseFloat(document.getElementById('pdChevetW').value) || 8);
-    const totalLen = nefL + transD + chevL + chevW / 2;
+    const chapelsCnt = parseInt(document.getElementById('pdChapels').value) || 0;
+    const chapelD = chapelsCnt > 0 ? Math.max(0, parseFloat(document.getElementById('pdChapelD').value) || 0) : 0;
+    const ambAdd = document.getElementById('pdChevetType').value === 'ambulatory' ? (parseFloat(document.getElementById('pdAisleW').value) || 4) : 0;
+    const totalLen = nefL + transD + chevL + chevW / 2 + ambAdd + chapelD;
     const optGrid = computeOptimalGridMeters(totalLen);
     document.getElementById('pdTotalLen').textContent = totalLen.toFixed(1);
     document.getElementById('pdOptGrid').textContent = optGrid.toFixed(1);
@@ -3770,10 +3803,16 @@
     const transW = Math.max(0, parseFloat(document.getElementById('pdTransW').value) || 0);
     const transD = Math.max(0, parseFloat(document.getElementById('pdTransD').value) || 0);
     const transAbs = Math.max(0, Math.min(2, parseInt(document.getElementById('pdTransAbs').value) || 0));
+    const transAbsD1 = Math.max(1, parseFloat(document.getElementById('pdTransAbsD1').value) || 6);
+    const transAbsD2 = Math.max(1, parseFloat(document.getElementById('pdTransAbsD2').value) || 4);
+    const transAbsW = Math.max(1.5, parseFloat(document.getElementById('pdTransAbsW').value) || 4.5);
     const chevL = Math.max(0, parseFloat(document.getElementById('pdChevetL').value) || 6);
     const chevW = Math.max(3, parseFloat(document.getElementById('pdChevetW').value) || nefW);
     const chevType = document.getElementById('pdChevetType').value;
     const chapels = Math.max(0, Math.min(5, parseInt(document.getElementById('pdChapels').value) || 0));
+    const chapelSpanDeg = parseFloat(document.getElementById('pdChapelSpan').value) || 180;
+    const chapelDepthM = Math.max(2, parseFloat(document.getElementById('pdChapelD').value) || 7);
+    const chapelWidthM = Math.max(1.5, parseFloat(document.getElementById('pdChapelW').value) || 5);
 
     elements = [];
     selectedIds.clear();
@@ -3844,18 +3883,26 @@
       addP(xTransE, -halfNef, 'transept', 7.5);
       addP(xTransE, halfNef, 'transept', 7.5);
 
-      // Absidioles orientées sur les bras du transept
+      // Absidioles orientées et échelonnées sur les bras du transept (profondeurs distinctes)
       if (transAbs > 0 && halfTrans > halfChevOuter + 14) {
         const armAvail = halfTrans - halfChevOuter;
-        const absR = Math.min(armAvail / (transAbs * 2.4), m(transD) * 0.36);
+        const absR = Math.max(6, Math.min(m(transAbsW / 2), armAvail / (transAbs * 2.05)));
         for (let k = 0; k < transAbs; k++) {
           const cyAbs = halfChevOuter + armAvail * ((k + 0.5) / transAbs);
+          const depthPx = m(k === 0 ? transAbsD1 : transAbsD2);
+          const straight = Math.max(0, depthPx - absR);
+          const rxArc = Math.min(absR, depthPx);
           [-1, 1].forEach(sign => {
             const cy = sign * cyAbs;
+            if (straight > 2) {
+              addW(xTransE, cy - absR, xTransE + straight, cy - absR, 'transept');
+              addW(xTransE, cy + absR, xTransE + straight, cy + absR, 'transept');
+            }
+            const xArc = xTransE + straight;
             elements.push({
               id: genId(), type: 'arc',
-              x1: xTransE, y1: cy - absR, x2: xTransE, y2: cy + absR,
-              cx: xTransE, cy, rx: absR, ry: absR, a1: -Math.PI / 2, a2: Math.PI / 2,
+              x1: xArc, y1: cy - absR, x2: xArc, y2: cy + absR,
+              cx: xArc, cy, rx: rxArc, ry: absR, a1: -Math.PI / 2, a2: Math.PI / 2,
               style: 'solid', zone: 'transept'
             });
           });
@@ -3897,14 +3944,16 @@
       }
     }
 
-    // Chapelles rayonnantes
+    // Chapelles rayonnantes (éventail réglable jusqu'à N–S 180° : N, NE, E, SE, S + profondeur choisie)
     if (chapels > 0) {
-      const chapDepth = Math.max(outerR * 0.55, m(3.5));
+      const chapDepth = m(chapelDepthM);
+      const halfSpanRad = (chapelSpanDeg * Math.PI / 180) / 2;
+      const chapHalfW = Math.max(6, Math.min(m(chapelWidthM / 2), outerR * 0.46));
       for (let i = 0; i < chapels; i++) {
-        const a = chapels === 1 ? 0 : (-Math.PI * 0.36 + (i / (chapels - 1)) * (Math.PI * 0.72));
+        const a = chapels === 1 ? 0 : (-halfSpanRad + (i / (chapels - 1)) * (halfSpanRad * 2));
         const pStart = { x: xChevEnd + Math.cos(a) * outerR, y: Math.sin(a) * outerR };
         const pEnd = { x: xChevEnd + Math.cos(a) * (outerR + chapDepth), y: Math.sin(a) * (outerR + chapDepth) };
-        const parts = buildRadiatingChapel(pStart, pEnd, { cx: xChevEnd, cy: 0, r: outerR });
+        const parts = buildRadiatingChapel(pStart, pEnd, { cx: xChevEnd, cy: 0, r: outerR }, chapHalfW);
         parts.forEach(p => elements.push(p));
       }
     }
