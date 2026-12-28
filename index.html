@@ -676,14 +676,17 @@
   let baieFlip = 1; // 1 ou -1 pour inverser le sens intérieur/extérieur
   let baieCenterSnap = false; // Centre automatiquement la baie au milieu de la travée
   let baieVoussures = 2; // Nombre de voussures / ressauts (1 à 5) pour les portails
-  let ornamentStyle = 'pilaster'; // 'pilaster' | 'engaged' | 'quarter_engaged' | 'buttress'
+  let ornamentStyle = 'pilaster'; // 'pilaster' | 'engaged' | 'quarter_engaged' | 'column' | 'buttress'
+  let ornamentBase = 'none'; // 'none' | 'contour' | 'square' | 'octagonal' | 'spurs'
   let ornamentSize = 7;
   let ornamentFlip = 1; // 1 ou -1 pour inverser le sens intérieur/extérieur des ornements
   let scaleRectSel = null; // { x1, y1, x2, y2 } pour réattribution rectangulaire de zone
+  let mergeRectSel = null; // { x1, y1, x2, y2 } pour sélection rectangulaire dans l'onglet Fusion
   let customPierStrokes = [];
   let customBaieStrokes = [];
   let snapMode = true;
   let forceGrid = false; // Verrouille strictement le tracé sur le quadrillage principal (GRID_SIZE)
+  let snapIntersections = false; // Aimante sur les intersections et coins de murs
   let symmetryMode = true;
 
   // Échelle
@@ -1267,7 +1270,60 @@
     return pts;
   }
 
+  function getIntersectionPoints() {
+    const pts = [];
+    const segs = [];
+    for (const el of elements) {
+      if (el.type === 'wall') {
+        pts.push({ x: el.x1, y: el.y1 }, { x: el.x2, y: el.y2 });
+        segs.push({ x1: el.x1, y1: el.y1, x2: el.x2, y2: el.y2 });
+      } else if (el.type === 'arc') {
+        pts.push({ x: el.x1, y: el.y1 }, { x: el.x2, y: el.y2 });
+      } else if (el.type === 'vault' && !isRadialVault(el)) {
+        if (el.mode === 'arch') {
+          pts.push({ x: el.x1, y: el.y1 }, { x: el.x2, y: el.y2 });
+          segs.push({ x1: el.x1, y1: el.y1, x2: el.x2, y2: el.y2 });
+        } else {
+          pts.push({ x: el.x1, y: el.y1 }, { x: el.x2, y: el.y1 }, { x: el.x2, y: el.y2 }, { x: el.x1, y: el.y2 });
+        }
+      } else if (el.type === 'merged') {
+        el.parts.forEach(sub => sub.forEach(s => {
+          pts.push({ x: s.x1, y: s.y1 }, { x: s.x2, y: s.y2 });
+          if (s.kind === 'line') segs.push({ x1: s.x1, y1: s.y1, x2: s.x2, y2: s.y2 });
+        }));
+      }
+    }
+    // Intersections segment-segment entre tous les murs
+    for (let i = 0; i < segs.length; i++) {
+      const a = segs[i];
+      for (let j = i + 1; j < segs.length; j++) {
+        const b = segs[j];
+        const denom = (a.x1 - a.x2) * (b.y1 - b.y2) - (a.y1 - a.y2) * (b.x1 - b.x2);
+        if (Math.abs(denom) < 1e-4) continue;
+        const t = ((a.x1 - b.x1) * (b.y1 - b.y2) - (a.y1 - b.y1) * (b.x1 - b.x2)) / denom;
+        const u = -((a.x1 - a.x2) * (a.y1 - b.y1) - (a.y1 - a.y2) * (a.x1 - b.x1)) / denom;
+        if (t >= -0.02 && t <= 1.02 && u >= -0.02 && u <= 1.02) {
+          pts.push({ x: a.x1 + t * (a.x2 - a.x1), y: a.y1 + t * (a.y2 - a.y1) });
+        }
+      }
+    }
+    return pts;
+  }
+
+  function findNearestIntersection(worldPt, maxDist = 30) {
+    let best = null, bestDist = maxDist / view.scale;
+    for (const pt of getIntersectionPoints()) {
+      const d = Math.hypot(pt.x - worldPt.x, pt.y - worldPt.y);
+      if (d < bestDist) { bestDist = d; best = pt; }
+    }
+    return best ? { x: best.x, y: best.y, snapped: 'intersection' } : null;
+  }
+
   function snapPoint(worldPt, anchorPt = null) {
+    if (snapIntersections) {
+      const inter = findNearestIntersection(worldPt, 32);
+      if (inter) return inter;
+    }
     // Mode grille forcée : verrouillage strict sur les intersections du quadrillage principal
     if (forceGrid) return snapFullGridPt(worldPt);
 
@@ -1859,7 +1915,7 @@
     pointers.set(e.pointerId, { x: sx, y: sy });
 
     if (pointers.size === 2) {
-      isDrawing = false; isPinching = true; rawStroke = [];
+      isDrawing = false; isPinching = true; rawStroke = []; mergeRectSel = null; scaleRectSel = null;
       activeRadialCenter = null; activeParallelRef = null;
       const pts = Array.from(pointers.values());
       lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
@@ -1872,12 +1928,8 @@
     if (step === 1) { isDrawing = true; rawStroke = [wPt]; render(); return; }
 
     if (step === 3) {
-      const hit = hitTestElement(wPt, ['wall', 'arc', 'merged']);
-      if (hit) {
-        if (selectedIds.has(hit.id)) selectedIds.delete(hit.id);
-        else selectedIds.add(hit.id);
-        render(); updateUI();
-      }
+      mergeRectSel = { x1: wPt.x, y1: wPt.y, x2: wPt.x, y2: wPt.y };
+      render();
       return;
     }
 
@@ -1933,9 +1985,13 @@
       if (baieStyle === 'custom' && customBaieStrokes.length === 0) {
         openShapeModal('baie'); return;
       }
-      const att = forceGrid
-        ? (findWallOrArcAttachment(snapFullGridPt(wPt), 45, wPt) || findWallOrArcAttachment(wPt, 40))
-        : findWallOrArcAttachment(wPt, 40);
+      const interBaie = snapIntersections ? findNearestIntersection(wPt, 34) : null;
+      const att = interBaie
+        ? (findWallOrArcAttachment(interBaie, 45, wPt) || findWallOrArcAttachment(wPt, 40))
+        : (forceGrid
+            ? (findWallOrArcAttachment(snapFullGridPt(wPt), 45, wPt) || findWallOrArcAttachment(wPt, 40))
+            : findWallOrArcAttachment(wPt, 40));
+      if (att && interBaie) { att.x = interBaie.x; att.y = interBaie.y; }
       if (!att) { showToast("Touche directement un mur ou une abside pour placer une baie"); return; }
       const finalAtt = baieCenterSnap ? centerAttachmentInBay(att) : att;
       const strokesCopy = baieStyle === 'custom' ? JSON.parse(JSON.stringify(customBaieStrokes)) : null;
@@ -1947,37 +2003,30 @@
       saveHistory(); render(); return;
     }
     if (currentTool === 'ornament') {
-      // Toucher un ornement existant inverse son sens (ou tourne le quart de colonne)
+      // Toucher un ornement existant le fait pivoter de 90°
       const hitOrn = hitTestElement(wPt, ['ornament']);
       if (hitOrn) {
-        if (hitOrn.style === 'quarter_engaged') {
-          const curS = hitOrn.side || 1, curF = hitOrn.flipX || 1;
-          if (curS === 1 && curF === 1) { hitOrn.flipX = -1; }
-          else if (curS === 1 && curF === -1) { hitOrn.side = -1; hitOrn.flipX = -1; }
-          else if (curS === -1 && curF === -1) { hitOrn.flipX = 1; }
-          else { hitOrn.side = 1; hitOrn.flipX = 1; }
-        } else {
-          hitOrn.side = -(hitOrn.side || 1);
-        }
+        hitOrn.angle = (hitOrn.angle || 0) + Math.PI / 2;
         if (symmetryMode && Math.abs(hitOrn.y) >= 2) {
           const mirrorOrn = elements.find(e => e.type === 'ornament' && e.id !== hitOrn.id && Math.hypot(e.x - hitOrn.x, e.y + hitOrn.y) < 6);
-          if (mirrorOrn) {
-            mirrorOrn.side = -(hitOrn.side || 1);
-            if (hitOrn.style === 'quarter_engaged') mirrorOrn.flipX = hitOrn.flipX || 1;
-          }
+          if (mirrorOrn) mirrorOrn.angle = -hitOrn.angle;
         }
         saveHistory(); render();
-        showToast(hitOrn.style === 'quarter_engaged' ? "Quart de colonne pivoté" : "Sens de l'ornement inversé");
+        showToast("Ornement pivoté de 90°");
         return;
       }
-      const att = forceGrid
-        ? (findWallOrArcAttachment(snapFullGridPt(wPt), 45, wPt) || findWallOrArcAttachment(wPt, 40))
-        : findWallOrArcAttachment(wPt, 40);
-      if (!att) { showToast("Touche près d'un mur ou d'une abside pour poser l'ornement"); return; }
+      const interOrn = snapIntersections ? findNearestIntersection(wPt, 36) : null;
+      let att = interOrn
+        ? (findWallOrArcAttachment(interOrn, 45, wPt) || { x: interOrn.x, y: interOrn.y, angle: 0, side: 1, zone: 'autre' })
+        : (forceGrid
+            ? (findWallOrArcAttachment(snapFullGridPt(wPt), 45, wPt) || findWallOrArcAttachment(wPt, 40))
+            : findWallOrArcAttachment(wPt, 40));
+      if (!att) { showToast("Touche près d'un mur ou d'une intersection pour poser l'ornement"); return; }
+      if (interOrn) { att.x = interOrn.x; att.y = interOrn.y; }
       addElementWithSymmetry({
         id: genId(), type: 'ornament', x: att.x, y: att.y, angle: att.angle,
         side: (att.side || 1) * ornamentFlip, flipX: 1,
-        size: ornamentSize, style: ornamentStyle, zone: att.zone
+        size: ornamentSize, style: ornamentStyle, base: ornamentBase, zone: att.zone
       });
       saveHistory(); render(); return;
     }
@@ -2023,6 +2072,11 @@
       scaleRectSel.x2 = wPtS.x; scaleRectSel.y2 = wPtS.y;
       render(); return;
     }
+    if (step === 3 && mergeRectSel && pointers.size === 1) {
+      const wPtM = screenToWorld(sx, sy);
+      mergeRectSel.x2 = wPtM.x; mergeRectSel.y2 = wPtM.y;
+      render(); return;
+    }
     if (!isDrawing || pointers.size !== 1) return;
     const wPt = screenToWorld(sx, sy);
 
@@ -2055,6 +2109,33 @@
   function endPointer(e) {
     pointers.delete(e.pointerId);
     if (pointers.size < 2) isPinching = false;
+
+    if (step === 3 && mergeRectSel && pointers.size === 0) {
+      const r = mergeRectSel;
+      mergeRectSel = null;
+      const dist = Math.hypot(r.x2 - r.x1, r.y2 - r.y1);
+      if (dist < 10 / view.scale) {
+        const hit = hitTestElement({ x: r.x1, y: r.y1 }, ['wall', 'arc', 'merged']);
+        if (hit) {
+          if (selectedIds.has(hit.id)) selectedIds.delete(hit.id);
+          else selectedIds.add(hit.id);
+        }
+      } else {
+        const minX = Math.min(r.x1, r.x2), maxX = Math.max(r.x1, r.x2);
+        const minY = Math.min(r.y1, r.y2), maxY = Math.max(r.y1, r.y2);
+        let added = 0;
+        elements.forEach(el => {
+          if (el.type !== 'wall' && el.type !== 'arc' && el.type !== 'merged') return;
+          const bb = computeBBox([el]);
+          if (bb && bb.minX >= minX && bb.maxX <= maxX && bb.minY >= minY && bb.maxY <= maxY) {
+            if (!selectedIds.has(el.id)) added++;
+            selectedIds.add(el.id);
+          }
+        });
+        showToast(added > 0 ? `${added} trait(s) entièrement englobé(s) sélectionné(s)` : "Aucun trait entièrement englobé dans la zone");
+      }
+      render(); updateUI(); return;
+    }
 
     if (scaleOpen && scaleRectSel && pointers.size === 0) {
       const r = scaleRectSel;
@@ -2697,33 +2778,126 @@
       const s = el.size || 7;
       const side = el.side || 1;
       const fx = el.flipX || 1;
+      const base = el.base || 'none';
+      const col = (scaleOpen && el.zone) ? (ZONE_COLORS[el.zone] || '#1a1a1a') : '#1a1a1a';
       ctx.translate(el.x, el.y);
       ctx.rotate(el.angle || 0);
-      ctx.fillStyle = (scaleOpen && el.zone) ? (ZONE_COLORS[el.zone] || '#1a1a1a') : '#1a1a1a';
+
+      const drawPoly = (pts, strokeOnly = true) => {
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+        ctx.closePath();
+        if (strokeOnly) ctx.stroke(); else ctx.fill();
+      };
+
+      const pad = Math.max(2.0, s * 0.26);
+      ctx.strokeStyle = col; ctx.lineWidth = 0.85; ctx.setLineDash([]);
+
       if (el.style === 'engaged') {
-        ctx.beginPath();
-        ctx.arc(0, side * 2, s * 0.9, side > 0 ? 0 : Math.PI, side > 0 ? Math.PI : Math.PI * 2, false);
-        ctx.closePath();
-        ctx.fill();
+        const r = s * 0.9, cy0 = side * 2;
+        const a1 = side > 0 ? 0 : Math.PI, a2 = side > 0 ? Math.PI : Math.PI * 2;
+        if (base === 'contour') {
+          ctx.fillStyle = col; ctx.beginPath(); ctx.arc(0, cy0, r + pad, a1, a2, false); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = '#f8f6f1'; ctx.beginPath(); ctx.arc(0, cy0, r + pad - 0.85, a1, a2, false); ctx.closePath(); ctx.fill();
+        } else if (base === 'square' || base === 'spurs') {
+          const bs = r * 1.32;
+          drawPoly([{ x: -bs, y: cy0 }, { x: bs, y: cy0 }, { x: bs, y: cy0 + side * bs }, { x: -bs, y: cy0 + side * bs }]);
+          if (base === 'spurs') {
+            const inn = r * 0.72;
+            [-1, 1].forEach(dx => {
+              ctx.beginPath(); ctx.moveTo(dx * inn, cy0 + side * inn); ctx.lineTo(dx * bs, cy0 + side * bs); ctx.stroke();
+            });
+          }
+        } else if (base === 'octagonal') {
+          const br = r * 1.38, c8 = Math.cos(Math.PI / 8), s8 = Math.sin(Math.PI / 8);
+          drawPoly([
+            { x: -br, y: cy0 }, { x: br, y: cy0 },
+            { x: br * c8, y: cy0 + side * br * s8 }, { x: br * s8, y: cy0 + side * br * c8 },
+            { x: -br * s8, y: cy0 + side * br * c8 }, { x: -br * c8, y: cy0 + side * br * s8 }
+          ]);
+        }
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.arc(0, cy0, r, a1, a2, false); ctx.closePath(); ctx.fill();
       } else if (el.style === 'quarter_engaged') {
-        // Quart de colonne engagée (90°) orientable selon side et flipX
-        const r = s * 1.05;
-        const cy0 = side * 2;
-        ctx.beginPath();
-        ctx.moveTo(0, cy0);
-        if (side > 0 && fx > 0) ctx.arc(0, cy0, r, 0, Math.PI / 2, false);
-        else if (side > 0 && fx < 0) ctx.arc(0, cy0, r, Math.PI / 2, Math.PI, false);
-        else if (side < 0 && fx < 0) ctx.arc(0, cy0, r, Math.PI, Math.PI * 1.5, false);
-        else ctx.arc(0, cy0, r, Math.PI * 1.5, Math.PI * 2, false);
-        ctx.closePath();
-        ctx.fill();
-      } else if (el.style === 'buttress') {
-        // Contrefort : saillie rectangulaire profonde et massive
-        const pw = s * 1.2, ph = s * 1.95;
-        ctx.fillRect(-pw / 2, side > 0 ? 1 : -1 - ph, pw, ph);
+        const r = s * 1.05, cy0 = side * 2;
+        const drawQ = (rad, fillC) => {
+          ctx.fillStyle = fillC;
+          ctx.beginPath(); ctx.moveTo(0, cy0);
+          if (side > 0 && fx > 0) ctx.arc(0, cy0, rad, 0, Math.PI / 2, false);
+          else if (side > 0 && fx < 0) ctx.arc(0, cy0, rad, Math.PI / 2, Math.PI, false);
+          else if (side < 0 && fx < 0) ctx.arc(0, cy0, rad, Math.PI, Math.PI * 1.5, false);
+          else ctx.arc(0, cy0, rad, Math.PI * 1.5, Math.PI * 2, false);
+          ctx.closePath(); ctx.fill();
+        };
+        if (base === 'contour') {
+          drawQ(r + pad, col);
+          drawQ(r + pad - 0.85, '#f8f6f1');
+        } else if (base === 'square' || base === 'spurs') {
+          const bs = r * 1.32;
+          drawPoly([{ x: 0, y: cy0 }, { x: fx * bs, y: cy0 }, { x: fx * bs, y: cy0 + side * bs }, { x: 0, y: cy0 + side * bs }]);
+          if (base === 'spurs') {
+            const inn = r * 0.72;
+            ctx.beginPath(); ctx.moveTo(fx * inn, cy0 + side * inn); ctx.lineTo(fx * bs, cy0 + side * bs); ctx.stroke();
+          }
+        } else if (base === 'octagonal') {
+          const br = r * 1.38, c8 = Math.cos(Math.PI / 8), s8 = Math.sin(Math.PI / 8);
+          drawPoly([
+            { x: 0, y: cy0 }, { x: fx * br, y: cy0 },
+            { x: fx * br * c8, y: cy0 + side * br * s8 }, { x: fx * br * s8, y: cy0 + side * br * c8 },
+            { x: 0, y: cy0 + side * br }
+          ]);
+        }
+        drawQ(r, col);
+      } else if (el.style === 'column') {
+        const r = s * 0.9, cy = side * (r + 1.5);
+        if (base === 'contour') {
+          ctx.fillStyle = col; ctx.beginPath(); ctx.arc(0, cy, r + pad, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#f8f6f1'; ctx.beginPath(); ctx.arc(0, cy, r + pad - 0.85, 0, Math.PI * 2); ctx.fill();
+        } else if (base === 'square' || base === 'spurs') {
+          const bs = r * 1.32;
+          drawPoly([{ x: -bs, y: cy - bs }, { x: bs, y: cy - bs }, { x: bs, y: cy + bs }, { x: -bs, y: cy + bs }]);
+          if (base === 'spurs') {
+            const inn = r * 0.72;
+            [[-1,-1],[1,-1],[1,1],[-1,1]].forEach(([dx, dy]) => {
+              ctx.beginPath(); ctx.moveTo(dx * inn, cy + dy * inn); ctx.lineTo(dx * bs, cy + dy * bs); ctx.stroke();
+            });
+          }
+        } else if (base === 'octagonal') {
+          const br = r * 1.38, pts = [];
+          for (let i = 0; i < 8; i++) {
+            const a = i * (Math.PI / 4) + Math.PI / 8;
+            pts.push({ x: Math.cos(a) * br, y: cy + Math.sin(a) * br });
+          }
+          drawPoly(pts);
+        }
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.arc(0, cy, r, 0, Math.PI * 2); ctx.fill();
       } else {
-        // Pilastre
-        const pw = s * 1.4, ph = s * 0.85;
+        // Pilastre ou Contrefort (1/1 rectangulaire adossé)
+        const pw = el.style === 'buttress' ? s * 1.2 : s * 1.4;
+        const ph = el.style === 'buttress' ? s * 1.95 : s * 0.85;
+        const y0 = side > 0 ? 1 : -1;
+        const y1 = side > 0 ? 1 + ph : -1 - ph;
+        if (base === 'contour' || base === 'square' || base === 'spurs') {
+          const bp = base === 'contour' ? pad : Math.max(2.2, s * 0.32);
+          const xL = -pw / 2 - bp, xR = pw / 2 + bp, yOut = y1 + side * bp;
+          drawPoly([{ x: xL, y: y0 }, { x: xR, y: y0 }, { x: xR, y: yOut }, { x: xL, y: yOut }]);
+          if (base === 'spurs') {
+            [-1, 1].forEach(dx => {
+              ctx.beginPath(); ctx.moveTo(dx * (pw / 2), y1); ctx.lineTo(dx * (pw / 2 + bp), yOut); ctx.stroke();
+            });
+          }
+        } else if (base === 'octagonal') {
+          const bp = Math.max(2.2, s * 0.32), ch = bp * 0.85;
+          const xL = -pw / 2 - bp, xR = pw / 2 + bp, yOut = y1 + side * bp;
+          drawPoly([
+            { x: xL, y: y0 }, { x: xR, y: y0 },
+            { x: xR, y: yOut - side * ch }, { x: xR - ch, y: yOut },
+            { x: xL + ch, y: yOut }, { x: xL, y: yOut - side * ch }
+          ]);
+        }
+        ctx.fillStyle = col;
         ctx.fillRect(-pw / 2, side > 0 ? 1 : -1 - ph, pw, ph);
       }
     }
@@ -2876,13 +3050,36 @@
       ctx.restore();
     }
 
+    if (step === 3 && mergeRectSel) {
+      const rx = Math.min(mergeRectSel.x1, mergeRectSel.x2);
+      const ry = Math.min(mergeRectSel.y1, mergeRectSel.y2);
+      const rw = Math.abs(mergeRectSel.x2 - mergeRectSel.x1);
+      const rh = Math.abs(mergeRectSel.y2 - mergeRectSel.y1);
+      if (rw > 2 / view.scale || rh > 2 / view.scale) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(29, 78, 216, 0.14)';
+        ctx.strokeStyle = '#1d4ed8';
+        ctx.lineWidth = 2 / view.scale;
+        ctx.setLineDash([6 / view.scale, 4 / view.scale]);
+        ctx.fillRect(rx, ry, rw, rh);
+        ctx.strokeRect(rx, ry, rw, rh);
+        ctx.restore();
+      }
+    }
+
     if (snappedIndicator) {
-      const colMap = { parallel: '#7c3aed', radial: '#d97706', curve: '#059669', forceGrid: '#0f766e' };
+      const colMap = { parallel: '#7c3aed', radial: '#d97706', curve: '#059669', forceGrid: '#0f766e', intersection: '#be185d' };
       ctx.strokeStyle = colMap[snappedIndicator.snapped] || '#1d4ed8';
       ctx.lineWidth = 2.5 / view.scale;
       if (snappedIndicator.snapped === 'forceGrid') {
         const hs = 8 / view.scale;
         ctx.strokeRect(snappedIndicator.x - hs, snappedIndicator.y - hs, hs * 2, hs * 2);
+      } else if (snappedIndicator.snapped === 'intersection') {
+        const hs = 9 / view.scale;
+        ctx.beginPath();
+        ctx.moveTo(snappedIndicator.x - hs, snappedIndicator.y); ctx.lineTo(snappedIndicator.x + hs, snappedIndicator.y);
+        ctx.moveTo(snappedIndicator.x, snappedIndicator.y - hs); ctx.lineTo(snappedIndicator.x, snappedIndicator.y + hs);
+        ctx.stroke();
       } else {
         ctx.beginPath();
         ctx.arc(snappedIndicator.x, snappedIndicator.y, 10 / view.scale, 0, Math.PI * 2);
@@ -3031,22 +3228,81 @@
         bd.dots.forEach(d => { inner += d.square ? `<rect x="${f(d.x-d.r)}" y="${f(d.y-d.r)}" width="${f(d.r*2)}" height="${f(d.r*2)}" fill="#1a1a1a"/>` : `<circle cx="${f(d.x)}" cy="${f(d.y)}" r="${f(d.r)}" fill="#1a1a1a"/>`; });
         gBaies += `  <g>${inner}</g>\n`;
       } else if (el.type === 'ornament') {
-        const s = el.size || 7, side = el.side || 1, fx = el.flipX || 1, deg = ((el.angle || 0) * 180 / Math.PI);
+        const s = el.size || 7, side = el.side || 1, fx = el.flipX || 1, base = el.base || 'none', deg = ((el.angle || 0) * 180 / Math.PI);
+        const pad = Math.max(2.0, s * 0.26);
+        const svgPoly = pts => `<path d="M ${f(pts[0].x)} ${f(pts[0].y)} ` + pts.slice(1).map(p => `L ${f(p.x)} ${f(p.y)}`).join(' ') + ` Z" fill="none" stroke="#1a1a1a" stroke-width="0.85"/>`;
         let shape = '';
         if (el.style === 'engaged') {
-          const r = s * 0.9, cy = side * 2;
-          shape = `<path d="M ${f(-r)} ${f(cy)} A ${f(r)} ${f(r)} 0 0 ${side > 0 ? 0 : 1} ${f(r)} ${f(cy)} Z" fill="#1a1a1a"/>`;
+          const r = s * 0.9, cy = side * 2, sw = side > 0 ? 0 : 1;
+          if (base === 'contour') {
+            const r1 = r + pad, r2 = r + pad - 0.85;
+            shape += `<path d="M ${f(-r1)} ${f(cy)} A ${f(r1)} ${f(r1)} 0 0 ${sw} ${f(r1)} ${f(cy)} Z" fill="#1a1a1a"/>`;
+            shape += `<path d="M ${f(-r2)} ${f(cy)} A ${f(r2)} ${f(r2)} 0 0 ${sw} ${f(r2)} ${f(cy)} Z" fill="#ffffff"/>`;
+          } else if (base === 'square' || base === 'spurs') {
+            const bs = r * 1.32;
+            shape += svgPoly([{ x: -bs, y: cy }, { x: bs, y: cy }, { x: bs, y: cy + side * bs }, { x: -bs, y: cy + side * bs }]);
+            if (base === 'spurs') {
+              const inn = r * 0.72;
+              [-1, 1].forEach(dx => { shape += `<line x1="${f(dx*inn)}" y1="${f(cy+side*inn)}" x2="${f(dx*bs)}" y2="${f(cy+side*bs)}" stroke="#1a1a1a" stroke-width="0.85"/>`; });
+            }
+          } else if (base === 'octagonal') {
+            const br = r * 1.38, c8 = Math.cos(Math.PI / 8), s8 = Math.sin(Math.PI / 8);
+            shape += svgPoly([{ x: -br, y: cy }, { x: br, y: cy }, { x: br*c8, y: cy+side*br*s8 }, { x: br*s8, y: cy+side*br*c8 }, { x: -br*s8, y: cy+side*br*c8 }, { x: -br*c8, y: cy+side*br*s8 }]);
+          }
+          shape += `<path d="M ${f(-r)} ${f(cy)} A ${f(r)} ${f(r)} 0 0 ${sw} ${f(r)} ${f(cy)} Z" fill="#1a1a1a"/>`;
         } else if (el.style === 'quarter_engaged') {
-          const r = s * 1.05, cy = side * 2;
-          const x1 = fx * r, y1 = cy, x2 = 0, y2 = cy + side * r;
-          const swFlag = (side * fx > 0) ? 1 : 0;
-          shape = `<path d="M 0 ${f(cy)} L ${f(x1)} ${f(y1)} A ${f(r)} ${f(r)} 0 0 ${swFlag} ${f(x2)} ${f(y2)} Z" fill="#1a1a1a"/>`;
-        } else if (el.style === 'buttress') {
-          const pw = s * 1.2, ph = s * 1.95, py = side > 0 ? 1 : -1 - ph;
-          shape = `<rect x="${f(-pw/2)}" y="${f(py)}" width="${f(pw)}" height="${f(ph)}" fill="#1a1a1a"/>`;
+          const r = s * 1.05, cy = side * 2, swFlag = (side * fx > 0) ? 1 : 0;
+          const qPath = (rad, fillC) => `<path d="M 0 ${f(cy)} L ${f(fx*rad)} ${f(cy)} A ${f(rad)} ${f(rad)} 0 0 ${swFlag} 0 ${f(cy+side*rad)} Z" fill="${fillC}"/>`;
+          if (base === 'contour') {
+            shape += qPath(r + pad, '#1a1a1a') + qPath(r + pad - 0.85, '#ffffff');
+          } else if (base === 'square' || base === 'spurs') {
+            const bs = r * 1.32;
+            shape += svgPoly([{ x: 0, y: cy }, { x: fx*bs, y: cy }, { x: fx*bs, y: cy+side*bs }, { x: 0, y: cy+side*bs }]);
+            if (base === 'spurs') {
+              const inn = r * 0.72;
+              shape += `<line x1="${f(fx*inn)}" y1="${f(cy+side*inn)}" x2="${f(fx*bs)}" y2="${f(cy+side*bs)}" stroke="#1a1a1a" stroke-width="0.85"/>`;
+            }
+          } else if (base === 'octagonal') {
+            const br = r * 1.38, c8 = Math.cos(Math.PI / 8), s8 = Math.sin(Math.PI / 8);
+            shape += svgPoly([{ x: 0, y: cy }, { x: fx*br, y: cy }, { x: fx*br*c8, y: cy+side*br*s8 }, { x: fx*br*s8, y: cy+side*br*c8 }, { x: 0, y: cy+side*br }]);
+          }
+          shape += qPath(r, '#1a1a1a');
+        } else if (el.style === 'column') {
+          const r = s * 0.9, cy = side * (r + 1.5);
+          if (base === 'contour') {
+            shape += `<circle cx="0" cy="${f(cy)}" r="${f(r+pad)}" fill="#1a1a1a"/>`;
+            shape += `<circle cx="0" cy="${f(cy)}" r="${f(r+pad-0.85)}" fill="#ffffff"/>`;
+          } else if (base === 'square' || base === 'spurs') {
+            const bs = r * 1.32;
+            shape += svgPoly([{ x: -bs, y: cy-bs }, { x: bs, y: cy-bs }, { x: bs, y: cy+bs }, { x: -bs, y: cy+bs }]);
+            if (base === 'spurs') {
+              const inn = r * 0.72;
+              [[-1,-1],[1,-1],[1,1],[-1,1]].forEach(([dx, dy]) => { shape += `<line x1="${f(dx*inn)}" y1="${f(cy+dy*inn)}" x2="${f(dx*bs)}" y2="${f(cy+dy*bs)}" stroke="#1a1a1a" stroke-width="0.85"/>`; });
+            }
+          } else if (base === 'octagonal') {
+            const br = r * 1.38, pts = [];
+            for (let i = 0; i < 8; i++) { const a = i * (Math.PI / 4) + Math.PI / 8; pts.push({ x: Math.cos(a) * br, y: cy + Math.sin(a) * br }); }
+            shape += svgPoly(pts);
+          }
+          shape += `<circle cx="0" cy="${f(cy)}" r="${f(r)}" fill="#1a1a1a"/>`;
         } else {
-          const pw = s * 1.4, ph = s * 0.85, py = side > 0 ? 1 : -1 - ph;
-          shape = `<rect x="${f(-pw/2)}" y="${f(py)}" width="${f(pw)}" height="${f(ph)}" fill="#1a1a1a"/>`;
+          const pw = el.style === 'buttress' ? s * 1.2 : s * 1.4;
+          const ph = el.style === 'buttress' ? s * 1.95 : s * 0.85;
+          const py = side > 0 ? 1 : -1 - ph;
+          const y0 = side > 0 ? 1 : -1, y1 = side > 0 ? 1 + ph : -1 - ph;
+          if (base === 'contour' || base === 'square' || base === 'spurs') {
+            const bp = base === 'contour' ? pad : Math.max(2.2, s * 0.32);
+            const xL = -pw / 2 - bp, xR = pw / 2 + bp, yOut = y1 + side * bp;
+            shape += svgPoly([{ x: xL, y: y0 }, { x: xR, y: y0 }, { x: xR, y: yOut }, { x: xL, y: yOut }]);
+            if (base === 'spurs') {
+              [-1, 1].forEach(dx => { shape += `<line x1="${f(dx*(pw/2))}" y1="${f(y1)}" x2="${f(dx*(pw/2+bp))}" y2="${f(yOut)}" stroke="#1a1a1a" stroke-width="0.85"/>`; });
+            }
+          } else if (base === 'octagonal') {
+            const bp = Math.max(2.2, s * 0.32), ch = bp * 0.85;
+            const xL = -pw / 2 - bp, xR = pw / 2 + bp, yOut = y1 + side * bp;
+            shape += svgPoly([{ x: xL, y: y0 }, { x: xR, y: y0 }, { x: xR, y: yOut-side*ch }, { x: xR-ch, y: yOut }, { x: xL+ch, y: yOut }, { x: xL, y: yOut-side*ch }]);
+          }
+          shape += `<rect x="${f(-pw/2)}" y="${f(py)}" width="${f(pw)}" height="${f(ph)}" fill="#1a1a1a"/>`;
         }
         gOrnaments += `  <g transform="translate(${f(el.x)},${f(el.y)}) rotate(${f(deg)})">${shape}</g>\n`;
       } else if (el.type === 'note') {
@@ -3114,7 +3370,7 @@
           ? "Pile perso : toucher pour poser (ou ✏️ Dessiner pour modifier)"
           : "Pilier : toucher pour poser ou redimensionner une pile existante",
         baie: "Baie : toucher un mur pour poser, ou toucher une baie existante pour inverser son sens",
-        ornament: "Ornement : toucher près de la face du mur où poser le pilastre ou la colonne",
+        ornament: "Ornement : toucher un mur/coin pour poser, ou toucher un ornement pour le pivoter de 90°",
         scale: "Ajuste en mètres (courbes et jonctions synchronisées)",
         note: "Note : toucher pour épingler une observation",
         eraser: "Gomme : toucher un élément pour le supprimer"
@@ -3124,7 +3380,7 @@
       const n = selectedIds.size;
       pill.textContent = n > 0
         ? `${n} élément(s) sélectionné(s) — appuie sur Fusionner`
-        : "Touche les murs ou arcs à souder en un seul tracé SVG";
+        : "Touche un mur ou trace un rectangle (traits entièrement englobés)";
     }
   }
 
@@ -3142,6 +3398,7 @@
           <button class="top-btn" id="btnProjects" title="Sauvegarder ou charger un projet">💾 Projets</button>
           <button class="top-btn" id="btnPredraw" title="Tableau de mesures & pré-dessin">📐 Pré-dessin</button>
           <button class="top-btn grid-lock ${forceGrid?'active':''}" id="btnForceGrid" title="Forcer le tracé sur le quadrillage principal">⊞ Grille</button>
+          <button class="top-btn grid-lock ${snapIntersections?'active':''}" id="btnSnapInter" title="Aimanter sur les intersections et coins de murs">✛ Intersec.</button>
           <button class="top-btn danger" id="btnClear">Effacer</button>
         </div>
         <button class="top-btn primary" id="btnNextStep">Précision →</button>
@@ -3163,6 +3420,7 @@
           <button class="top-btn" id="btnRedo">↪</button>
           <button class="top-btn ${snapMode?'active':''}" id="btnSnap">${snapMode?'Schéma':'Terrain'}</button>
           <button class="top-btn grid-lock ${forceGrid?'active':''}" id="btnForceGrid" title="Forcer le tracé sur le quadrillage principal">⊞ Grille</button>
+          <button class="top-btn grid-lock ${snapIntersections?'active':''}" id="btnSnapInter" title="Aimanter sur les intersections et coins de murs">✛ Intersec.</button>
           <button class="top-btn ${symmetryMode?'active':''}" id="btnSym">Symétrie</button>
           <button class="top-btn" id="btnProjects" title="Sauvegarder ou charger un projet">💾</button>
           <button class="top-btn" id="btnPredraw" title="Tableau de mesures & pré-dessin">📐</button>
@@ -3281,16 +3539,20 @@
         if (bvp) bvp.onclick = () => { baieVoussures = Math.min(5, baieVoussures + 1); updateUI(); };
       } else if (!scaleOpen && currentTool === 'ornament') {
         const osM = toMeters(ornamentSize * 2).toFixed(1);
+        const oBaseLabels = { none: 'Aucun', contour: 'Contour', square: 'Carré', octagonal: 'Octo', spurs: 'Griffes' };
+        const oBaseOrder = ['none', 'contour', 'square', 'octagonal', 'spurs'];
         subBar.innerHTML = `
           <div class="sub-row">
             <button class="sub-btn ${ornamentStyle==='pilaster'?'active':''}" data-os="pilaster">Pilastre</button>
             <button class="sub-btn ${ornamentStyle==='engaged'?'active':''}" data-os="engaged">Col. engagée</button>
             <button class="sub-btn ${ornamentStyle==='quarter_engaged'?'active':''}" data-os="quarter_engaged">Quart col.</button>
+            <button class="sub-btn ${ornamentStyle==='column'?'active':''}" data-os="column">Colonne</button>
             <button class="sub-btn ${ornamentStyle==='buttress'?'active':''}" data-os="buttress">Contrefort</button>
           </div>
           <div class="sub-row">
             <button class="sub-btn" id="btnHelpOrn" title="Détail des ornements" style="font-weight:800;">?</button>
             <button class="sub-btn ${ornamentFlip===-1?'active':''}" id="btnFlipOrn" title="Inverser le sens intérieur/extérieur">⇄ Sens</button>
+            <button class="sub-btn ${ornamentBase!=='none'?'active':''}" id="btnOrnBase" title="Socle / contour de l'ornement (1/2, 1/4 ou 1/1)">Socle : ${oBaseLabels[ornamentBase]}</button>
             <div class="size-stepper" title="Taille de l'ornement">
               <button id="btnOrnMinus">−</button>
               <span>${osM} m</span>
@@ -3301,6 +3563,10 @@
         subBar.querySelectorAll('[data-os]').forEach(b => b.onclick = () => { ornamentStyle = b.dataset.os; updateUI(); });
         document.getElementById('btnHelpOrn').onclick = () => openHelpModal('other');
         document.getElementById('btnFlipOrn').onclick = () => { ornamentFlip *= -1; updateUI(); showToast(ornamentFlip === 1 ? 'Sens ornement : normal' : 'Sens ornement : inversé'); };
+        document.getElementById('btnOrnBase').onclick = () => {
+          ornamentBase = oBaseOrder[(oBaseOrder.indexOf(ornamentBase) + 1) % oBaseOrder.length];
+          updateUI();
+        };
         document.getElementById('btnOrnMinus').onclick = () => { ornamentSize = Math.max(3, ornamentSize - 1.5); updateUI(); };
         document.getElementById('btnOrnPlus').onclick = () => { ornamentSize = Math.min(20, ornamentSize + 1.5); updateUI(); };
       } else subBar.innerHTML = '';
@@ -3388,6 +3654,12 @@
     if (bProjects) bProjects.onclick = openProjectsModal;
     const bPredraw = document.getElementById('btnPredraw');
     if (bPredraw) bPredraw.onclick = openPredrawModal;
+    const bSnapInter = document.getElementById('btnSnapInter');
+    if (bSnapInter) bSnapInter.onclick = () => {
+      snapIntersections = !snapIntersections;
+      updateUI(); render();
+      showToast(snapIntersections ? "Aimantation sur les intersections activée" : "Aimantation intersections désactivée");
+    };
     const bForceGrid = document.getElementById('btnForceGrid');
     if (bForceGrid) bForceGrid.onclick = () => {
       forceGrid = !forceGrid;
@@ -3752,7 +4024,8 @@
       items: [
         { kind: 'ornament', style: 'pilaster', name: 'Pilastre', desc: 'Saillie rectangulaire plaquée contre la face intérieure ou extérieure d\'un mur.' },
         { kind: 'ornament', style: 'engaged', name: 'Colonne engagée', desc: 'Demi-colonne saillante adossée à un mur (touche pour inverser le sens).' },
-        { kind: 'ornament', style: 'quarter_engaged', name: 'Quart de colonne engagée', desc: 'Quart de colonne (90°) pour les angles rentrants (touche pour pivoter).' },
+        { kind: 'ornament', style: 'quarter_engaged', name: 'Quart de colonne engagée', desc: 'Quart de colonne (90°) pour les angles rentrants (touche pour pivoter de 90°).' },
+        { kind: 'ornament', style: 'column', name: 'Colonne (adossée / d\'angle)', desc: 'Colonne complète plaquée contre un mur ou dans un angle (touche pour pivoter de 90°).' },
         { kind: 'ornament', style: 'buttress', name: 'Contrefort', desc: 'Saillie rectangulaire profonde renforçant extérieurement un mur ou une abside.' },
         { kind: 'vault', mode: 'arch', name: 'Arc (---)', desc: 'Simple trait en pointillés reliant deux supports (arc doubleau ou grande arcade).' },
         { kind: 'vault', mode: 'rect', name: 'Voûte droite', desc: 'Travée rectangulaire en pointillés avec croisée d\'ogives ou d\'arêtes.' },
@@ -3838,6 +4111,8 @@
         g.beginPath(); g.arc(25, 25, 9, Math.PI, Math.PI * 2, false); g.closePath(); g.fill();
       } else if (item.style === 'quarter_engaged') {
         g.beginPath(); g.moveTo(25, 25); g.arc(25, 25, 11, Math.PI * 1.5, Math.PI * 2, false); g.closePath(); g.fill();
+      } else if (item.style === 'column') {
+        g.beginPath(); g.arc(25, 17, 7.5, 0, Math.PI * 2); g.fill();
       } else if (item.style === 'buttress') {
         g.fillRect(19, 10, 12, 16);
       } else {
