@@ -3239,21 +3239,6 @@
       }
     }
     ctx.restore();
-
-    if (showNorth) {
-      ctx.save();
-      const nx = rect.width - 28, ny = 56;
-      ctx.translate(nx, ny);
-      ctx.rotate(northAngle * Math.PI / 180);
-      ctx.fillStyle = 'rgba(255,255,255,0.88)';
-      ctx.strokeStyle = '#dcd7cc'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.arc(0, 0, 17, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#1f2937';
-      ctx.beginPath(); ctx.moveTo(0, -12); ctx.lineTo(4.5, 4); ctx.lineTo(0, 1); ctx.lineTo(-4.5, 4); ctx.closePath(); ctx.fill();
-      ctx.font = 'bold 8px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-      ctx.fillText('N', 0, 5);
-      ctx.restore();
-    }
   }
 
   function render() {
@@ -3454,6 +3439,21 @@
     }
 
     ctx.restore();
+
+    if (showNorth) {
+      ctx.save();
+      const nx = rect.width - 28, ny = 56;
+      ctx.translate(nx, ny);
+      ctx.rotate(northAngle * Math.PI / 180);
+      ctx.fillStyle = 'rgba(255,255,255,0.88)';
+      ctx.strokeStyle = '#dcd7cc'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(0, 0, 17, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#1f2937';
+      ctx.beginPath(); ctx.moveTo(0, -12); ctx.lineTo(4.5, 4); ctx.lineTo(0, 1); ctx.lineTo(-4.5, 4); ctx.closePath(); ctx.fill();
+      ctx.font = 'bold 8px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillText('N', 0, 5);
+      ctx.restore();
+    }
   }
 
   // =========================================================================
@@ -4130,6 +4130,8 @@ ${showNorth ? `<g id="nord" transform="translate(${f(minX + w - 28)},${f(minY + 
       updateUI(); render();
       showToast(snapIntersections ? "Aimantation sur les intersections activée" : "Aimantation intersections désactivée");
     };
+    const bNorthGlobal = document.getElementById('btnNorth');
+    if (bNorthGlobal) bNorthGlobal.onclick = () => { northAngle = (northAngle + 15) % 360; updateUI(); render(); };
     const bForceGrid = document.getElementById('btnForceGrid');
     if (bForceGrid) bForceGrid.onclick = () => {
       forceGrid = !forceGrid;
