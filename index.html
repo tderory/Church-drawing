@@ -388,7 +388,7 @@
     <img src="./icon-192.png" alt="Plan d'Église">
     <h1>Plan d'Église</h1>
     <div class="splash-author">Théo Derory</div>
-    <div class="splash-version">Version 27</div>
+    <div class="splash-version">Version 1.2.8</div>
   </div>
 
   <div class="top-header">
@@ -3467,10 +3467,12 @@
   function exportSVG() {
     if (elements.length === 0) return alert("Le plan est vide.");
     const bbox = computeBBox(elements);
-    const pad = 30;
+    const pad = 36;
     const minX = bbox.minX - pad, minY = bbox.minY - pad;
-    const w = Math.ceil(bbox.w + pad * 2);
-    const h = Math.ceil(bbox.h + pad * 2 + 34);
+    const activePhaseKeys = showPhases ? ['none', 'roman', 'gothique', 'moderne', 'restitue'].filter(k => !hiddenPhases.has(k)) : [];
+    const footerH = showPhases ? 78 : 50;
+    const w = Math.max(360, Math.ceil(bbox.w + pad * 2));
+    const h = Math.ceil(bbox.h + pad * 2 + footerH);
     const f = n => Number(n.toFixed(2));
     let gVaults = '', gMerged = '', gWalls = '', gBaies = '', gOrnaments = '', gPiers = '', gDims = '', gNotes = '';
 
@@ -3712,21 +3714,52 @@
       }
     });
 
-    const barM = toMeters(bbox.w) > 30 ? 10 : 5;
+    const pickScaleMeters = (planWidthM) => {
+      const target = Math.max(1, planWidthM * 0.22);
+      const nice = [1, 2, 5, 10, 20, 25, 50, 100, 200];
+      let best = nice[0], bestDiff = Infinity;
+      for (const v of nice) {
+        const diff = Math.abs(v - target);
+        if (diff < bestDiff) { bestDiff = diff; best = v; }
+      }
+      return best;
+    };
+
+    const planWidthM = toMeters(bbox.w);
+    const barM = pickScaleMeters(planWidthM);
     const barPx = barM * pxPerMeter();
-    const bx = minX + 20, by = minY + h - 18;
+    const footerTop = minY + h - footerH;
+    const bx = minX + 20;
+    const by = footerTop + 26;
+
+    const gFooterBg = `  <line x1="${f(minX + 12)}" y1="${f(footerTop)}" x2="${f(minX + w - 12)}" y2="${f(footerTop)}" stroke="#d1c9ba" stroke-width="1"/>\n`;
     const gScale = `  <path d="M ${f(bx)} ${f(by-6)} v 6 h ${f(barPx)} v -6" fill="none" stroke="#1a1a1a" stroke-width="2"/>\n` +
                    `  <text x="${f(bx + barPx/2)}" y="${f(by-9)}" text-anchor="middle" fill="#1a1a1a" font-family="sans-serif" font-size="11" font-weight="bold">${barM} m</text>\n`;
+    const gAuthor = `  <text x="${f(minX + w - 20)}" y="${f(by)}" text-anchor="end" fill="#4b5563" font-family="sans-serif" font-size="11" font-weight="600">Plan : Théo Derory</text>\n`;
+
+    let gLegend = '';
+    if (showPhases && activePhaseKeys.length) {
+      const ly = footerTop + 56;
+      let lx = minX + 20;
+      activePhaseKeys.forEach(k => {
+        const lbl = (PHASE_LABELS[k] || k).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+        const col = PHASE_COLORS[k] || '#1a1a1a';
+        gLegend += `  <circle cx="${f(lx + 5)}" cy="${f(ly - 3.5)}" r="4.5" fill="${col}"/>\n`;
+        gLegend += `  <text x="${f(lx + 14)}" y="${f(ly)}" fill="#1f2937" font-family="sans-serif" font-size="10.5" font-weight="600">${lbl}</text>\n`;
+        lx += Math.max(68, lbl.length * 6.5 + 26);
+      });
+    }
 
     const svg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="${f(minX)} ${f(minY)} ${w} ${h}" width="${w}" height="${h}">
+<rect x="${f(minX)}" y="${f(minY)}" width="${w}" height="${h}" fill="#ffffff"/>
 <g id="voutes">\n${gVaults}</g>
 <g id="murs_fusionnes">\n${gMerged}</g>
 <g id="murs_individuels">\n${gWalls}</g>
 <g id="baies">\n${gBaies}</g>\n<g id="ornements">\n${gOrnaments}</g>\n<g id="piliers">\n${gPiers}</g>
 <g id="cotes">\n${gDims}</g>
 <g id="annotations">\n${gNotes}</g>
-<g id="echelle">\n${gScale}</g>
+<g id="cartouche">\n${gFooterBg}${gScale}${gAuthor}${gLegend}</g>
 ${showNorth ? `<g id="nord" transform="translate(${f(minX + w - 28)},${f(minY + 28)}) rotate(${f(northAngle)})"><path d="M 0 -12 L 5 5 L 0 1 L -5 5 Z" fill="#1a1a1a"/><text x="0" y="15" text-anchor="middle" font-family="sans-serif" font-size="9" font-weight="bold" fill="#1a1a1a">N</text></g>` : ''}
 </svg>`;
 
@@ -3741,17 +3774,77 @@ ${showNorth ? `<g id="nord" transform="translate(${f(minX + w - 28)},${f(minY + 
 
   function exportPNG() {
     if (elements.length === 0) return alert("Le plan est vide.");
+    const bbox = computeBBox(elements);
+    if (!bbox) return;
     const savedView = { ...view };
     const savedSnap = snapMode, savedForce = forceGrid;
     snapMode = false; forceGrid = false;
-    fitViewToElements();
+
+    const rect = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const footerCssH = showPhases ? 78 : 50;
+    const padX = 50, padTop = 50, padBottom = footerCssH + 34;
+    const availW = Math.max(100, rect.width - padX * 2);
+    const availH = Math.max(100, rect.height - padTop - padBottom);
+    view.scale = Math.max(0.2, Math.min(2.4, Math.min(availW / Math.max(1, bbox.w), availH / Math.max(1, bbox.h))));
+    view.x = rect.width / 2 - ((bbox.minX + bbox.maxX) / 2) * view.scale;
+    view.y = padTop + availH / 2 - ((bbox.minY + bbox.maxY) / 2) * view.scale;
     render();
+
     const out = document.createElement('canvas');
     out.width = canvas.width; out.height = canvas.height;
     const octx = out.getContext('2d');
     octx.fillStyle = '#ffffff';
     octx.fillRect(0, 0, out.width, out.height);
     octx.drawImage(canvas, 0, 0);
+
+    // Cartouche de pied de page (hors zone du plan)
+    octx.save();
+    octx.scale(dpr, dpr);
+    const wCss = rect.width, hCss = rect.height;
+    const footerTop = hCss - footerCssH;
+    octx.fillStyle = '#ffffff';
+    octx.fillRect(0, footerTop, wCss, footerCssH);
+    octx.strokeStyle = '#d1c9ba'; octx.lineWidth = 1;
+    octx.beginPath(); octx.moveTo(14, footerTop); octx.lineTo(wCss - 14, footerTop); octx.stroke();
+
+    // Barre d'échelle adaptative
+    const planWidthM = toMeters(bbox.w);
+    const targetM = Math.max(1, planWidthM * 0.22);
+    const niceVals = [1, 2, 5, 10, 20, 25, 50, 100, 200];
+    let barM = niceVals[0], bestDiff = Infinity;
+    for (const v of niceVals) { const d = Math.abs(v - targetM); if (d < bestDiff) { bestDiff = d; barM = v; } }
+    const barPx = barM * pxPerMeter() * view.scale;
+    const bx = 20, by = footerTop + 26;
+    octx.strokeStyle = '#1a1a1a'; octx.lineWidth = 2;
+    octx.beginPath();
+    octx.moveTo(bx, by - 6); octx.lineTo(bx, by); octx.lineTo(bx + barPx, by); octx.lineTo(bx + barPx, by - 6);
+    octx.stroke();
+    octx.fillStyle = '#1a1a1a'; octx.font = 'bold 11px sans-serif';
+    octx.textAlign = 'center'; octx.textBaseline = 'bottom';
+    octx.fillText(`${barM} m`, bx + barPx / 2, by - 8);
+
+    // Nom de l'auteur
+    octx.fillStyle = '#4b5563'; octx.font = '600 11px sans-serif';
+    octx.textAlign = 'right'; octx.textBaseline = 'alphabetic';
+    octx.fillText('Plan : Théo Derory', wCss - 20, by);
+
+    // Légende des phases si phasage actif
+    if (showPhases) {
+      const pKeys = ['none', 'roman', 'gothique', 'moderne', 'restitue'].filter(k => !hiddenPhases.has(k));
+      let lx = 20, ly = footerTop + 56;
+      octx.font = '600 10.5px sans-serif'; octx.textAlign = 'left'; octx.textBaseline = 'alphabetic';
+      pKeys.forEach(k => {
+        const lbl = PHASE_LABELS[k] || k;
+        octx.fillStyle = PHASE_COLORS[k] || '#1a1a1a';
+        octx.beginPath(); octx.arc(lx + 5, ly - 3.5, 4.5, 0, Math.PI * 2); octx.fill();
+        octx.fillStyle = '#1f2937';
+        octx.fillText(lbl, lx + 14, ly);
+        lx += Math.max(68, octx.measureText(lbl).width + 26);
+      });
+    }
+    octx.restore();
+
     const url = out.toDataURL('image/png');
     const a = document.createElement('a');
     a.href = url;
@@ -4907,21 +5000,46 @@ ${showNorth ? `<g id="nord" transform="translate(${f(minX + w - 28)},${f(minY + 
     });
 
     // Colonnes du rond-point si déambulatoire
+    let nCols = 0;
+    const ambSpanRad = Math.PI * 0.84;
     if (ambW > 0) {
-      const nCols = Math.max(2, Math.min(16, parseInt(document.getElementById('pdAmbPiers').value) || 5));
+      nCols = Math.max(2, Math.min(16, parseInt(document.getElementById('pdAmbPiers').value) || 5));
       for (let i = 0; i < nCols; i++) {
-        const a = -Math.PI * 0.42 + (i / (nCols - 1)) * (Math.PI * 0.84);
+        const a = -ambSpanRad / 2 + (i / (nCols - 1)) * ambSpanRad;
         addP(xChevEnd + Math.cos(a) * halfChev, Math.sin(a) * halfChev, 'chevet', 5.5);
       }
     }
 
-    // Chapelles rayonnantes (éventail réglable jusqu'à N–S 180° : N, NE, E, SE, S + profondeur choisie)
+    // Chapelles rayonnantes (éventail réglable jusqu'à N–S 180° + calage auto si piles paires & chapelles impaires)
     if (chapels > 0) {
       const chapDepth = m(chapelDepthM);
       const halfSpanRad = (chapelSpanDeg * Math.PI / 180) / 2;
-      const chapHalfW = Math.max(6, Math.min(m(chapelWidthM / 2), outerR * 0.46));
+      const syncBay = ambW > 0 && nCols >= 2 && (nCols % 2 === 0) && (chapels % 2 === 1);
+      let chapHalfW = Math.max(6, Math.min(m(chapelWidthM / 2), outerR * 0.46));
+      let bayAngles = null;
+
+      if (syncBay) {
+        // Écartement angulaire régulier des piles du rond-point projeté sur le mur externe du déambulatoire (outerR = halfChev + ambW)
+        const dTheta = ambSpanRad / (nCols - 1);
+        const wallMargin = (wallThickness || 7) * 0.5;
+        chapHalfW = Math.max(6, Math.min(outerR * Math.sin(dTheta / 2) - wallMargin, outerR * 0.46));
+        const nBays = nCols - 1;
+        if (chapels <= nBays) {
+          bayAngles = [];
+          const midBay = (nBays - 1) / 2;
+          const halfC = (chapels - 1) / 2;
+          const stepBay = halfC > 0 ? Math.max(1, Math.floor(midBay / halfC)) : 0;
+          for (let k = -halfC; k <= halfC; k++) {
+            const bIdx = midBay + k * stepBay;
+            bayAngles.push(-ambSpanRad / 2 + (bIdx + 0.5) * dTheta);
+          }
+        }
+      }
+
       for (let i = 0; i < chapels; i++) {
-        const a = chapels === 1 ? 0 : (-halfSpanRad + (i / (chapels - 1)) * (halfSpanRad * 2));
+        const a = bayAngles
+          ? bayAngles[i]
+          : (chapels === 1 ? 0 : (-halfSpanRad + (i / (chapels - 1)) * (halfSpanRad * 2)));
         const pStart = { x: xChevEnd + Math.cos(a) * outerR, y: Math.sin(a) * outerR };
         const pEnd = { x: xChevEnd + Math.cos(a) * (outerR + chapDepth), y: Math.sin(a) * (outerR + chapDepth) };
         const parts = buildRadiatingChapel(pStart, pEnd, { cx: xChevEnd, cy: 0, r: outerR }, chapHalfW, chevL > 0);
