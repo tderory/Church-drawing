@@ -586,6 +586,10 @@
             </td>
           </tr>
           <tr>
+            <td>Piles du rond-point (déamb.)</td>
+            <td style="text-align:right;"><input type="number" id="pdAmbPiers" value="5" step="1" min="2" max="16"></td>
+          </tr>
+          <tr>
             <td>Chapelles rayonnantes</td>
             <td style="text-align:right;"><input type="number" id="pdChapels" value="0" step="1" min="0" max="5"></td>
           </tr>
@@ -662,7 +666,7 @@
   let currentTool = 'wall'; // wall | arc | cut | vault | pier | scale | note | eraser
   let wallStyle = 'solid';
   let arcMode = 'simple'; // 'simple' | 'chapel'
-  let vaultMode = 'rect'; // 'rect' | 'radial' | 'arch'
+  let vaultMode = 'rect'; // 'rect' | 'dome' | 'radial' | 'radial_tri' | 'arch'
   let vaultOculus = false; // Clé de voûte avec oculus central
   let pierStyle = 'round'; // 'round' | 'cross' | 'square' | 'square_col' | 'cross_col' | 'octagonal' | 'cantonnee' | 'cross_engaged' | 'fasciculee' | 'quadrilobee' | 'losangee' | 'ondulee' | 'custom'
   let pierBase = 'none';   // 'none' | 'contour' | 'square' | 'octagonal' | 'spurs'
@@ -670,6 +674,7 @@
   let baieStyle = 'double'; // 'splay' | 'double' | 'colonnettes' | 'geminee' | 'portail' | 'portail_trumeau' | 'portail_carre' | 'feuillure' | 'lancette' | 'dissymetrique' | 'custom'
   let baieSize = 18;
   let baieFlip = 1; // 1 ou -1 pour inverser le sens intérieur/extérieur
+  let baieCenterSnap = false; // Centre automatiquement la baie au milieu de la travée
   let baieVoussures = 2; // Nombre de voussures / ressauts (1 à 5) pour les portails
   let ornamentStyle = 'pilaster'; // 'pilaster' | 'engaged' | 'quarter_engaged' | 'buttress'
   let ornamentSize = 7;
@@ -804,7 +809,11 @@
     return best;
   }
 
-  function makeRadialVault(p1, p2, center) {
+  function isRadialVault(el) {
+    return el && el.type === 'vault' && (el.mode === 'radial' || el.mode === 'radial_tri');
+  }
+
+  function makeRadialVault(p1, p2, center, mode = 'radial') {
     const cx = center.cx, cy = center.cy;
     const rA = Math.hypot(p1.x - cx, p1.y - cy);
     const rB = Math.hypot(p2.x - cx, p2.y - cy);
@@ -812,7 +821,7 @@
     const a2Raw = Math.atan2(p2.y - cy, p2.x - cx);
     const da = Math.atan2(Math.sin(a2Raw - a1), Math.cos(a2Raw - a1));
     return {
-      id: genId(), type: 'vault', mode: 'radial',
+      id: genId(), type: 'vault', mode,
       cx, cy, r1: Math.min(rA, rB), r2: Math.max(rA, rB),
       a1, a2: a1 + da, zone: 'chevet'
     };
@@ -862,7 +871,7 @@
           const angle = Math.atan2(el.y2 - el.y1, el.x2 - el.x1);
           const nx = -Math.sin(angle), ny = Math.cos(angle);
           const dot = (ref.x - cp.x) * nx + (ref.y - cp.y) * ny;
-          best = { x: cp.x, y: cp.y, angle, side: dot >= 0 ? 1 : -1, zone: el.zone || 'autre' };
+          best = { x: cp.x, y: cp.y, angle, side: dot >= 0 ? 1 : -1, zone: el.zone || 'autre', hostEl: el, hostT: cp.t };
         }
       } else if (el.type === 'arc') {
         const cp = closestPointOnArc(worldPt, el);
@@ -873,12 +882,101 @@
           const dot = (ref.x - cp.x) * nx + (ref.y - cp.y) * ny;
           best = {
             x: cp.x, y: cp.y, angle, side: dot >= 0 ? 1 : -1, zone: el.zone || 'chevet',
-            curved: { cx: cp.geom.cx, cy: cp.geom.cy, rx: cp.geom.rx, ry: cp.geom.ry, ang: cp.angle }
+            curved: { cx: cp.geom.cx, cy: cp.geom.cy, rx: cp.geom.rx, ry: cp.geom.ry, ang: cp.angle },
+            hostEl: el, hostT: cp.angle
           };
         }
       }
     }
     return best;
+  }
+
+  function centerAttachmentInBay(att) {
+    if (!att || !att.hostEl) return att;
+    const host = att.hostEl;
+    if (host.type === 'wall') {
+      const dx = host.x2 - host.x1, dy = host.y2 - host.y1;
+      const len = Math.hypot(dx, dy);
+      if (len < 10) return att;
+      const ux = dx / len, uy = dy / len;
+      const tol = 14;
+      const ts = [0, 1];
+      const pushIfNear = (px, py) => {
+        const vx = px - host.x1, vy = py - host.y1;
+        const proj = vx * ux + vy * uy;
+        const perp = Math.abs(vx * (-uy) + vy * ux);
+        if (perp <= tol && proj >= -4 && proj <= len + 4) {
+          ts.push(Math.max(0, Math.min(1, proj / len)));
+        }
+      };
+      for (const el of elements) {
+        if (el.id === host.id) continue;
+        if (el.type === 'wall') {
+          const ex = el.x2 - el.x1, ey = el.y2 - el.y1;
+          const elen = Math.hypot(ex, ey) || 1;
+          const dot = Math.abs((ex / elen) * ux + (ey / elen) * uy);
+          if (dot < 0.35) { pushIfNear(el.x1, el.y1); pushIfNear(el.x2, el.y2); }
+        } else if (el.type === 'vault' && !isRadialVault(el)) {
+          pushIfNear(el.x1, el.y1); pushIfNear(el.x2, el.y1);
+          pushIfNear(el.x1, el.y2); pushIfNear(el.x2, el.y2);
+        } else if (el.type === 'pier' || el.type === 'ornament') {
+          pushIfNear(el.x, el.y);
+        }
+      }
+      ts.sort((a, b) => a - b);
+      const uniq = [ts[0]];
+      for (let i = 1; i < ts.length; i++) {
+        if (ts[i] - uniq[uniq.length - 1] > 0.025) uniq.push(ts[i]);
+      }
+      const tTap = ((att.x - host.x1) * ux + (att.y - host.y1) * uy) / len;
+      let tL = 0, tR = 1;
+      for (let i = 0; i < uniq.length - 1; i++) {
+        if (tTap >= uniq[i] - 0.01 && tTap <= uniq[i + 1] + 0.01) {
+          tL = uniq[i]; tR = uniq[i + 1]; break;
+        }
+      }
+      const tMid = (tL + tR) / 2;
+      return { ...att, x: host.x1 + tMid * dx, y: host.y1 + tMid * dy };
+    }
+    if (host.type === 'arc' && att.curved) {
+      const g = getArcGeom(host);
+      const span = normAngle(g.a2 - g.a1) || Math.PI * 2;
+      const rels = [0, span];
+      const pushAng = (px, py) => {
+        const cp = closestPointOnArc({ x: px, y: py }, host);
+        if (cp.dist <= 14) {
+          const r = normAngle(cp.angle - g.a1);
+          if (r <= span + 0.05) rels.push(Math.min(span, r));
+        }
+      };
+      for (const el of elements) {
+        if (el.id === host.id) continue;
+        if (el.type === 'wall') { pushAng(el.x1, el.y1); pushAng(el.x2, el.y2); }
+        else if (isRadialVault(el)) { getRadialVaultCorners(el).forEach(c => pushAng(c.x, c.y)); }
+        else if (el.type === 'pier' || el.type === 'ornament') { pushAng(el.x, el.y); }
+      }
+      rels.sort((a, b) => a - b);
+      const uniq = [rels[0]];
+      for (let i = 1; i < rels.length; i++) {
+        if (rels[i] - uniq[uniq.length - 1] > 0.06) uniq.push(rels[i]);
+      }
+      const rTap = normAngle(att.curved.ang - g.a1);
+      let rL = 0, rR = span;
+      for (let i = 0; i < uniq.length - 1; i++) {
+        if (rTap >= uniq[i] - 0.03 && rTap <= uniq[i + 1] + 0.03) {
+          rL = uniq[i]; rR = uniq[i + 1]; break;
+        }
+      }
+      const midAng = g.a1 + (rL + rR) / 2;
+      return {
+        ...att,
+        x: g.cx + Math.cos(midAng) * g.rx,
+        y: g.cy + Math.sin(midAng) * g.ry,
+        angle: midAng + Math.PI / 2,
+        curved: { ...att.curved, ang: midAng }
+      };
+    }
+    return att;
   }
 
   function distToSegment(p, v, w) {
@@ -1350,8 +1448,8 @@
       maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
     };
     list.forEach(el => {
-      if (el.type === 'wall' || (el.type === 'vault' && el.mode !== 'radial')) { track(el.x1, el.y1); track(el.x2, el.y2); }
-      else if (el.type === 'vault' && el.mode === 'radial') { getRadialVaultCorners(el).forEach(c => track(c.x, c.y)); }
+      if (el.type === 'wall' || (el.type === 'vault' && !isRadialVault(el))) { track(el.x1, el.y1); track(el.x2, el.y2); }
+      else if (isRadialVault(el)) { getRadialVaultCorners(el).forEach(c => track(c.x, c.y)); }
       else if (el.type === 'arc') { trackArcExact(el, track); }
       else if (el.type === 'pier' || el.type === 'note' || el.type === 'baie' || el.type === 'ornament') { track(el.x, el.y); }
       else if (el.type === 'merged') {
@@ -1366,7 +1464,7 @@
   }
 
   function translateElement(el, dx, dy) {
-    if (el.type === 'vault' && el.mode === 'radial') {
+    if (isRadialVault(el)) {
       el.cx += dx; el.cy += dy;
     } else if (el.type === 'wall' || el.type === 'vault') {
       el.x1 += dx; el.y1 += dy; el.x2 += dx; el.y2 += dy;
@@ -1483,7 +1581,7 @@
         el.x1 = tx(el.x1); el.y1 = pin1Y ? el.y1 : ty(el.y1);
         el.x2 = tx(el.x2); el.y2 = pin2Y ? el.y2 : ty(el.y2);
       } else if (el.type === 'vault') {
-        if (el.mode === 'radial') {
+        if (el.mode === 'radial' || el.mode === 'radial_tri') {
           el.cx = tx(el.cx); el.cy = ty(el.cy);
           const avgS = (sx + sy) / 2;
           el.r1 *= avgS; el.r2 *= avgS;
@@ -1550,7 +1648,7 @@
     if (el.type === 'wall' || el.type === 'arc' || (el.type === 'vault' && el.mode !== 'radial')) {
       return { x: (el.x1 + el.x2) / 2, y: (el.y1 + el.y2) / 2 };
     }
-    if (el.type === 'vault' && el.mode === 'radial') {
+    if (isRadialVault(el)) {
       const midA = (el.a1 + el.a2) / 2, midR = (el.r1 + el.r2) / 2;
       return { x: el.cx + Math.cos(midA) * midR, y: el.cy + Math.sin(midA) * midR };
     }
@@ -1584,7 +1682,7 @@
       }));
     }
     if (el.type === 'vault') {
-      if (el.mode === 'radial') {
+      if (el.mode === 'radial' || el.mode === 'radial_tri') {
         const r = Math.hypot(p.x - el.cx, p.y - el.cy);
         if (r < el.r1 - tol || r > el.r2 + tol) return false;
         const ang = Math.atan2(p.y - el.cy, p.x - el.cx);
@@ -1728,7 +1826,7 @@
       const same = Math.hypot(el.x1 - m.x1, el.y1 - m.y1) < 2 && Math.hypot(el.x2 - m.x2, el.y2 - m.y2) < 2;
       if (!same) elements.push(m);
     } else if (el.type === 'vault') {
-      if (el.mode === 'radial') {
+      if (el.mode === 'radial' || el.mode === 'radial_tri') {
         const sameAxis = Math.abs(el.cy) < 2 && Math.abs(el.a1 + el.a2) < 0.08;
         if (!sameAxis) elements.push({ ...el, id: genId(), cy: -el.cy, a1: -el.a1, a2: -el.a2 });
       } else if (Math.abs(el.y1 + el.y2) >= 2) {
@@ -1839,11 +1937,12 @@
         ? (findWallOrArcAttachment(snapFullGridPt(wPt), 45, wPt) || findWallOrArcAttachment(wPt, 40))
         : findWallOrArcAttachment(wPt, 40);
       if (!att) { showToast("Touche directement un mur ou une abside pour placer une baie"); return; }
+      const finalAtt = baieCenterSnap ? centerAttachmentInBay(att) : att;
       const strokesCopy = baieStyle === 'custom' ? JSON.parse(JSON.stringify(customBaieStrokes)) : null;
       addElementWithSymmetry({
-        id: genId(), type: 'baie', x: att.x, y: att.y, angle: att.angle, side: (att.side || 1) * baieFlip,
-        size: baieSize, style: baieStyle, voussures: baieVoussures, strokes: strokesCopy, zone: att.zone,
-        curved: att.curved || null
+        id: genId(), type: 'baie', x: finalAtt.x, y: finalAtt.y, angle: finalAtt.angle, side: (finalAtt.side || 1) * baieFlip,
+        size: baieSize, style: baieStyle, voussures: baieVoussures, strokes: strokesCopy, zone: finalAtt.zone,
+        curved: finalAtt.curved || null
       });
       saveHistory(); render(); return;
     }
@@ -1885,7 +1984,7 @@
     if (currentTool === 'note') { pendingNotePos = wPt; openNoteModal(); return; }
 
     isDrawing = true;
-    activeRadialCenter = (currentTool === 'vault' && vaultMode === 'radial')
+    activeRadialCenter = (currentTool === 'vault' && (vaultMode === 'radial' || vaultMode === 'radial_tri'))
       ? findBestApseCenter(wPt)
       : findNearestArcCenter(wPt, 36);
     activeParallelRef = (currentTool === 'wall' && activeRadialCenter) ? findNearbyWallForParallel(wPt, 80) : null;
@@ -2018,13 +2117,13 @@
                 saveHistory();
                 showToast("Chapelle rayonnante (travée parallèle) tracée");
               }
-            } else if (currentTool === 'vault' && vaultMode === 'radial') {
+            } else if (currentTool === 'vault' && (vaultMode === 'radial' || vaultMode === 'radial_tri')) {
               const center = activeRadialCenter || { cx: 0, cy: 0 };
-              const rv = makeRadialVault(startWorld, currentWorld, center);
+              const rv = makeRadialVault(startWorld, currentWorld, center, vaultMode);
               rv.oculus = vaultOculus;
               addElementWithSymmetry(rv);
               saveHistory();
-              showToast("Voûte tournante (déambulatoire) ajoutée");
+              showToast(vaultMode === 'radial_tri' ? "Voûte tournante triangulaire ajoutée" : "Voûte tournante (déambulatoire) ajoutée");
             } else if (currentTool === 'vault' && vaultMode === 'arch') {
               addElementWithSymmetry({
                 id: genId(), type: 'vault', mode: 'arch',
@@ -2039,7 +2138,7 @@
                 Math.max(startWorld.x, currentWorld.x), Math.max(startWorld.y, currentWorld.y)
               );
               addElementWithSymmetry({
-                id: genId(), type: currentTool,
+                id: genId(), type: currentTool, mode: currentTool === 'vault' ? vaultMode : undefined,
                 x1: startWorld.x, y1: startWorld.y, x2: currentWorld.x, y2: currentWorld.y,
                 style: wallStyle, oculus: currentTool === 'vault' ? vaultOculus : false, zone: z
               });
@@ -2402,19 +2501,31 @@
     else if (el.type === 'vault') {
       ctx.strokeStyle = isPreview ? '#1d4ed8' : '#52525b';
       ctx.lineWidth = 1.6; ctx.setLineDash([5, 5]);
-      if (el.mode === 'radial') {
+      if (el.mode === 'radial' || el.mode === 'radial_tri') {
         const [p1, p2, p3, p4] = getRadialVaultCorners(el);
         const ccw = el.a2 < el.a1;
         ctx.beginPath();
-        // Arcs concentriques (formerets / grandes arcades)
         if (el.r1 > 1) { ctx.moveTo(p1.x, p1.y); ctx.arc(el.cx, el.cy, el.r1, el.a1, el.a2, ccw); }
         ctx.moveTo(p2.x, p2.y); ctx.arc(el.cx, el.cy, el.r2, el.a1, el.a2, ccw);
-        // Doubleaux radiaux
         ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y);
         ctx.moveTo(p4.x, p4.y); ctx.lineTo(p3.x, p3.y);
-        // Ogives / arêtes en croix
-        ctx.moveTo(p1.x, p1.y); ctx.lineTo(p3.x, p3.y);
-        ctx.moveTo(p2.x, p2.y); ctx.lineTo(p4.x, p4.y);
+        if (el.mode === 'radial_tri') {
+          const midA = (el.a1 + el.a2) / 2;
+          const pInMid = { x: el.cx + Math.cos(midA) * el.r1, y: el.cy + Math.sin(midA) * el.r1 };
+          ctx.moveTo(p2.x, p2.y); ctx.lineTo(pInMid.x, pInMid.y);
+          ctx.moveTo(p3.x, p3.y); ctx.lineTo(pInMid.x, pInMid.y);
+        } else {
+          ctx.moveTo(p1.x, p1.y); ctx.lineTo(p3.x, p3.y);
+          ctx.moveTo(p2.x, p2.y); ctx.lineTo(p4.x, p4.y);
+        }
+        ctx.stroke();
+      } else if (el.mode === 'dome') {
+        const rw = Math.abs(el.x2 - el.x1), rh = Math.abs(el.y2 - el.y1);
+        const dcx = (el.x1 + el.x2) / 2, dcy = (el.y1 + el.y2) / 2;
+        const dr = Math.min(rw, rh) * 0.47;
+        ctx.strokeRect(el.x1, el.y1, el.x2 - el.x1, el.y2 - el.y1);
+        ctx.beginPath();
+        ctx.arc(dcx, dcy, Math.max(2, dr), 0, Math.PI * 2);
         ctx.stroke();
       } else if (el.mode === 'arch') {
         ctx.lineWidth = 2.0;
@@ -2431,7 +2542,7 @@
       // Clé de voûte avec oculus central
       if (el.oculus && el.mode !== 'arch') {
         let ox, oy, oR;
-        if (el.mode === 'radial') {
+        if (el.mode === 'radial' || el.mode === 'radial_tri') {
           const midA = (el.a1 + el.a2) / 2, midR = (el.r1 + el.r2) / 2;
           ox = el.cx + Math.cos(midA) * midR; oy = el.cy + Math.sin(midA) * midR;
           oR = Math.max(3.5, Math.min(9, Math.abs(el.r2 - el.r1) * 0.14));
@@ -2671,9 +2782,9 @@
             else if (p.type === 'arc') drawElement(mirrorArc(p), true);
           }
         });
-      } else if (currentTool === 'vault' && vaultMode === 'radial') {
+      } else if (currentTool === 'vault' && (vaultMode === 'radial' || vaultMode === 'radial_tri')) {
         const center = activeRadialCenter || { cx: 0, cy: 0 };
-        const rv = makeRadialVault(startWorld, currentWorld, center);
+        const rv = makeRadialVault(startWorld, currentWorld, center, vaultMode);
         drawElement(rv, true);
         if (symmetryMode && !(Math.abs(rv.cy) < 2 && Math.abs(rv.a1 + rv.a2) < 0.08)) {
           drawElement({ ...rv, cy: -rv.cy, a1: -rv.a1, a2: -rv.a2 }, true);
@@ -2743,7 +2854,7 @@
 
     elements.forEach(el => {
       if (el.type === 'vault') {
-        if (el.mode === 'radial') {
+        if (el.mode === 'radial' || el.mode === 'radial_tri') {
           const [p1, p2, p3, p4] = getRadialVaultCorners(el);
           const sweep = el.a2 >= el.a1 ? 1 : 0;
           const largeArc = Math.abs(el.a2 - el.a1) > Math.PI ? 1 : 0;
@@ -2753,8 +2864,21 @@
           gVaults += `  <path d="M ${f(p2.x)} ${f(p2.y)} A ${f(el.r2)} ${f(el.r2)} 0 ${largeArc} ${sweep} ${f(p3.x)} ${f(p3.y)}" fill="none" stroke="#52525b" stroke-width="1.5" stroke-dasharray="5,5"/>\n`;
           gVaults += `  <line x1="${f(p1.x)}" y1="${f(p1.y)}" x2="${f(p2.x)}" y2="${f(p2.y)}" stroke="#52525b" stroke-width="1.5" stroke-dasharray="5,5"/>\n`;
           gVaults += `  <line x1="${f(p4.x)}" y1="${f(p4.y)}" x2="${f(p3.x)}" y2="${f(p3.y)}" stroke="#52525b" stroke-width="1.5" stroke-dasharray="5,5"/>\n`;
-          gVaults += `  <line x1="${f(p1.x)}" y1="${f(p1.y)}" x2="${f(p3.x)}" y2="${f(p3.y)}" stroke="#52525b" stroke-width="1.5" stroke-dasharray="5,5"/>\n`;
-          gVaults += `  <line x1="${f(p2.x)}" y1="${f(p2.y)}" x2="${f(p4.x)}" y2="${f(p4.y)}" stroke="#52525b" stroke-width="1.5" stroke-dasharray="5,5"/>\n`;
+          if (el.mode === 'radial_tri') {
+            const midA = (el.a1 + el.a2) / 2;
+            const pInMid = { x: el.cx + Math.cos(midA) * el.r1, y: el.cy + Math.sin(midA) * el.r1 };
+            gVaults += `  <line x1="${f(p2.x)}" y1="${f(p2.y)}" x2="${f(pInMid.x)}" y2="${f(pInMid.y)}" stroke="#52525b" stroke-width="1.5" stroke-dasharray="5,5"/>\n`;
+            gVaults += `  <line x1="${f(p3.x)}" y1="${f(p3.y)}" x2="${f(pInMid.x)}" y2="${f(pInMid.y)}" stroke="#52525b" stroke-width="1.5" stroke-dasharray="5,5"/>\n`;
+          } else {
+            gVaults += `  <line x1="${f(p1.x)}" y1="${f(p1.y)}" x2="${f(p3.x)}" y2="${f(p3.y)}" stroke="#52525b" stroke-width="1.5" stroke-dasharray="5,5"/>\n`;
+            gVaults += `  <line x1="${f(p2.x)}" y1="${f(p2.y)}" x2="${f(p4.x)}" y2="${f(p4.y)}" stroke="#52525b" stroke-width="1.5" stroke-dasharray="5,5"/>\n`;
+          }
+        } else if (el.mode === 'dome') {
+          const x = Math.min(el.x1, el.x2), y = Math.min(el.y1, el.y2);
+          const rw = Math.abs(el.x2 - el.x1), rh = Math.abs(el.y2 - el.y1);
+          const dcx = (el.x1 + el.x2) / 2, dcy = (el.y1 + el.y2) / 2, dr = Math.min(rw, rh) * 0.47;
+          gVaults += `  <rect x="${f(x)}" y="${f(y)}" width="${f(rw)}" height="${f(rh)}" fill="none" stroke="#52525b" stroke-width="1.5" stroke-dasharray="5,5"/>\n`;
+          gVaults += `  <circle cx="${f(dcx)}" cy="${f(dcy)}" r="${f(Math.max(2, dr))}" fill="none" stroke="#52525b" stroke-width="1.5" stroke-dasharray="5,5"/>\n`;
         } else if (el.mode === 'arch') {
           gVaults += `  <line x1="${f(el.x1)}" y1="${f(el.y1)}" x2="${f(el.x2)}" y2="${f(el.y2)}" stroke="#52525b" stroke-width="2" stroke-dasharray="5,5"/>\n`;
         } else {
@@ -2766,7 +2890,7 @@
         }
         if (el.oculus && el.mode !== 'arch') {
           let ox, oy, oR;
-          if (el.mode === 'radial') {
+          if (el.mode === 'radial' || el.mode === 'radial_tri') {
             const midA = (el.a1 + el.a2) / 2, midR = (el.r1 + el.r2) / 2;
             ox = el.cx + Math.cos(midA) * midR; oy = el.cy + Math.sin(midA) * midR;
             oR = Math.max(3.5, Math.min(9, Math.abs(el.r2 - el.r1) * 0.14));
@@ -3018,7 +3142,9 @@
         subBar.innerHTML = `<div class="sub-row">
           <button class="sub-btn ${vaultMode==='arch'?'active':''}" data-vm="arch">Arc (---)</button>
           <button class="sub-btn ${vaultMode==='rect'?'active':''}" data-vm="rect">Voûte droite</button>
+          <button class="sub-btn ${vaultMode==='dome'?'active':''}" data-vm="dome">Coupole</button>
           <button class="sub-btn ${vaultMode==='radial'?'active':''}" data-vm="radial">Tournante</button>
+          <button class="sub-btn ${vaultMode==='radial_tri'?'active':''}" data-vm="radial_tri">Triangulaire</button>
           <button class="sub-btn ${vaultOculus?'active':''}" id="btnVaultOculus" title="Clé de voûte avec oculus central">◎ Oculus</button>
         </div>`;
         subBar.querySelectorAll('[data-vm]').forEach(b => b.onclick = () => { vaultMode = b.dataset.vm; updateUI(); });
@@ -3075,6 +3201,7 @@
             <button class="sub-btn" id="btnHelpBaie" title="Détail des profils de baies" style="font-weight:800;">?</button>
             <button class="sub-btn" id="btnDrawBaie" title="Dessiner une baie personnalisée">✏️</button>
             <button class="sub-btn ${baieFlip===-1?'active':''}" id="btnFlipBaie" title="Inverser le sens intérieur/extérieur">⇄ Sens</button>
+            <button class="sub-btn ${baieCenterSnap?'active':''}" id="btnCenterBaie" title="Centrer automatiquement la baie au milieu de la travée">⌖ Milieu</button>
             ${isPortail ? `<div class="size-stepper" title="Nombre de voussures">
               <button id="btnVoussMinus">−</button>
               <span style="min-width:52px;">${baieVoussures} vouss.</span>
@@ -3091,6 +3218,7 @@
         document.getElementById('btnHelpBaie').onclick = () => openHelpModal('baies');
         document.getElementById('btnDrawBaie').onclick = () => { baieStyle = 'custom'; openShapeModal('baie'); updateUI(); };
         document.getElementById('btnFlipBaie').onclick = () => { baieFlip *= -1; updateUI(); showToast(baieFlip === 1 ? 'Sens par défaut : normal' : 'Sens par défaut : inversé'); };
+        document.getElementById('btnCenterBaie').onclick = () => { baieCenterSnap = !baieCenterSnap; updateUI(); showToast(baieCenterSnap ? 'Centrage auto au milieu de la travée activé' : 'Placement libre sur le mur'); };
         document.getElementById('btnBaieMinus').onclick = () => { baieSize = Math.max(8, baieSize - 2); updateUI(); };
         document.getElementById('btnBaiePlus').onclick = () => { baieSize = Math.min(50, baieSize + 2); updateUI(); };
         const bvm = document.getElementById('btnVoussMinus'), bvp = document.getElementById('btnVoussPlus');
@@ -3573,8 +3701,10 @@
         { kind: 'ornament', style: 'buttress', name: 'Contrefort', desc: 'Saillie rectangulaire profonde renforçant extérieurement un mur ou une abside.' },
         { kind: 'vault', mode: 'arch', name: 'Arc (---)', desc: 'Simple trait en pointillés reliant deux supports (arc doubleau ou grande arcade).' },
         { kind: 'vault', mode: 'rect', name: 'Voûte droite', desc: 'Travée rectangulaire en pointillés avec croisée d\'ogives ou d\'arêtes.' },
+        { kind: 'vault', mode: 'dome', name: 'Coupole', desc: 'Cercle inscrit en pointillés dans une travée (croisée du transept, file de coupoles) ; compatible ◎ Oculus.' },
         { kind: 'vault', mode: 'oculus', name: 'Clé de voûte avec oculus', desc: 'Active ◎ Oculus dans Arc/Voûte pour marquer un oculus circulaire au centre de la travée.' },
-        { kind: 'vault', mode: 'radial', name: 'Voûte tournante', desc: 'Travée courbe trapézoïdale calée sur le centre de l\'abside (déambulatoire).' }
+        { kind: 'vault', mode: 'radial', name: 'Voûte tournante', desc: 'Travée courbe trapézoïdale calée sur le centre de l\'abside (déambulatoire).' },
+        { kind: 'vault', mode: 'radial_tri', name: 'Voûte tournante triangulaire', desc: 'Compartiment triangulaire de déambulatoire (deux nervures convergeant vers le support interne).' }
       ]
     }
   ];
@@ -3662,6 +3792,9 @@
       g.strokeStyle = '#52525b'; g.lineWidth = 1.6; g.setLineDash([3.5, 3]);
       if (item.mode === 'arch') {
         g.beginPath(); g.moveTo(8, 25); g.lineTo(42, 25); g.stroke();
+      } else if (item.mode === 'dome') {
+        g.strokeRect(10, 10, 30, 30);
+        g.beginPath(); g.arc(25, 25, 13.5, 0, Math.PI * 2); g.stroke();
       } else if (item.mode === 'rect' || item.mode === 'oculus') {
         g.strokeRect(10, 10, 30, 30);
         g.beginPath(); g.moveTo(10, 10); g.lineTo(40, 40); g.moveTo(40, 10); g.lineTo(10, 40); g.stroke();
@@ -3679,8 +3812,15 @@
         g.moveTo(p2.x, p2.y); g.arc(rv.cx, rv.cy, rv.r2, rv.a1, rv.a2, false);
         g.moveTo(p1.x, p1.y); g.lineTo(p2.x, p2.y);
         g.moveTo(p4.x, p4.y); g.lineTo(p3.x, p3.y);
-        g.moveTo(p1.x, p1.y); g.lineTo(p3.x, p3.y);
-        g.moveTo(p2.x, p2.y); g.lineTo(p4.x, p4.y);
+        if (item.mode === 'radial_tri') {
+          const midA = (rv.a1 + rv.a2) / 2;
+          const pm = { x: rv.cx + Math.cos(midA) * rv.r1, y: rv.cy + Math.sin(midA) * rv.r1 };
+          g.moveTo(p2.x, p2.y); g.lineTo(pm.x, pm.y);
+          g.moveTo(p3.x, p3.y); g.lineTo(pm.x, pm.y);
+        } else {
+          g.moveTo(p1.x, p1.y); g.lineTo(p3.x, p3.y);
+          g.moveTo(p2.x, p2.y); g.lineTo(p4.x, p4.y);
+        }
         g.stroke();
       }
     }
@@ -3961,7 +4101,7 @@
 
     // Colonnes du rond-point si déambulatoire
     if (ambW > 0) {
-      const nCols = 5;
+      const nCols = Math.max(2, Math.min(16, parseInt(document.getElementById('pdAmbPiers').value) || 5));
       for (let i = 0; i < nCols; i++) {
         const a = -Math.PI * 0.42 + (i / (nCols - 1)) * (Math.PI * 0.84);
         addP(xChevEnd + Math.cos(a) * halfChev, Math.sin(a) * halfChev, 'chevet', 5.5);
