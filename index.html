@@ -351,9 +351,40 @@
     text-align: center; padding: 18px 10px; font-size: 12px; color: var(--muted);
     border: 1px dashed var(--border); border-radius: 10px;
   }
+  #splashScreen {
+    position: fixed; inset: 0; z-index: 9999;
+    background: #1f2937; color: #f8f6f1;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 12px; transition: opacity 0.45s ease, visibility 0.45s ease;
+  }
+  #splashScreen.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+  #splashScreen img {
+    width: 84px; height: 84px; border-radius: 20px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+  }
+  #splashScreen h1 { margin: 4px 0 0; font-size: 22px; font-weight: 800; letter-spacing: 0.02em; }
+  #splashScreen .splash-author {
+    font-size: 13.5px; font-weight: 600; color: #d6c5a3; letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .phase-row {
+    display: flex; align-items: center; gap: 6px; margin-bottom: 8px;
+  }
+  .phase-dot {
+    width: 16px; height: 16px; border-radius: 50%; flex-shrink: 0;
+  }
+  .phase-row input[type="text"] {
+    flex: 1; min-width: 0; padding: 6px 8px; font-size: 13px; font-weight: 600;
+    border: 1px solid var(--border); border-radius: 7px; margin: 0; user-select: text;
+  }
 </style>
 </head>
 <body>
+  <div id="splashScreen">
+    <img src="./icon-192.png" alt="Plan d'Église">
+    <h1>Plan d'Église</h1>
+    <div class="splash-author">Théo Derory</div>
+  </div>
 
   <div class="top-header">
     <div class="stepper">
@@ -623,6 +654,42 @@
     </div>
   </div>
 
+  <div class="modal-backdrop" id="phasesModal">
+    <div class="modal" style="max-width:360px;">
+      <h3>🎨 Phases chronologiques</h3>
+      <p style="margin:0 0 10px; font-size:11.5px; color:var(--muted);">Renomme tes campagnes de construction, choisis la phase active ou masque-en certaines.</p>
+      <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; margin-bottom:10px; cursor:pointer;">
+        <input type="checkbox" id="chkShowPhases" style="width:auto; margin:0; transform:scale(1.15);">
+        Afficher les couleurs de phases sur le plan
+      </label>
+      <div id="phasesList"></div>
+      <div class="modal-actions" style="margin-top:12px;">
+        <button class="top-btn primary" id="phasesClose">Valider</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="bgModal">
+    <div class="modal" style="max-width:350px;">
+      <h3>🖼️ Fond de plan calibré</h3>
+      <p style="margin:0 0 10px; font-size:11.5px; color:var(--muted);">Importe un plan ancien, cadastre ou orthophoto (JPG/PNG), puis étalonne son échelle en 2 points.</p>
+      <div style="display:flex; gap:6px; margin-bottom:10px; flex-wrap:wrap;">
+        <button class="top-btn primary" id="btnBgUpload">📂 Choisir une image</button>
+        <button class="top-btn" id="btnBgCalib">📏 Étalonner (2 pts)</button>
+        <button class="top-btn danger" id="btnBgRemove">🗑 Retirer</button>
+        <input type="file" id="bgFileInput" accept="image/*" style="display:none;">
+      </div>
+      <div class="scale-row" style="grid-template-columns: 72px 1fr 44px;">
+        <span>Opacité</span>
+        <input type="range" id="slBgOpacity" min="5" max="100" value="40">
+        <span id="valBgOpacity" style="text-align:right;">40%</span>
+      </div>
+      <div class="modal-actions" style="margin-top:12px;">
+        <button class="top-btn primary" id="bgClose">Fermer</button>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-backdrop" id="projectsModal">
     <div class="predraw-modal">
       <div class="help-header">
@@ -688,6 +755,46 @@
   let forceGrid = false; // Verrouille strictement le tracé sur le quadrillage principal (GRID_SIZE)
   let snapIntersections = false; // Aimante sur les intersections et coins de murs
   let symmetryMode = true;
+  let symAxis = { x: 0, y: 0, angle: 0 }; // Axe de symétrie orientable (horizontal y=0 par défaut)
+  let settingSymAxis = false;
+
+  // Épaisseur des murs, Gomme filtrée, Phases, Série, Déplacement, Fond de plan, Nord
+  let wallThickness = 7; // 4 (Fin) | 7 (Standard) | 11 (Épais) | 16 (Massif)
+  let eraserMode = 'all'; // 'all' | 'ornament' | 'details'
+  let activePhase = 'none'; // 'none' | 'roman' | 'gothique' | 'moderne' | 'restitue'
+  let showPhases = false;
+  let hiddenPhases = new Set();
+  let seriesCount = 1; // 1 = pose simple, 2..12 = duplication en série par glisser
+  let northAngle = 0; // Angle de la flèche du Nord en degrés (0 = haut)
+  let showNorth = true;
+
+  // Fond de plan (image)
+  let bgImage = null; // Image object
+  let bgDataUrl = null;
+  let bgConfig = { x: 0, y: 0, scale: 1, opacity: 0.4, visible: true };
+  let bgCalibrating = false;
+  let bgCalibPts = [];
+
+  // Déplacement d'éléments (outil 'move') & déplacement vue (outil 'pan')
+  let isPanning = false;
+  let lastPanScreen = null;
+  let draggingEl = null;
+  let dragLastWorld = null;
+
+  const PHASE_COLORS = {
+    none: '#1a1a1a',
+    roman: '#b45309',
+    gothique: '#1d4ed8',
+    moderne: '#047857',
+    restitue: '#6b7280'
+  };
+  let PHASE_LABELS = {
+    none: 'Standard',
+    roman: 'Roman',
+    gothique: 'Gothique',
+    moderne: 'Moderne',
+    restitue: 'Restitué'
+  };
 
   // Échelle
   let scaleOpen = false;
@@ -1083,7 +1190,7 @@
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
         elements, metersPerGrid, customPierStrokes, customBaieStrokes,
-        currentProjectId, currentProjectName
+        currentProjectId, currentProjectName, phaseLabels: PHASE_LABELS
       }));
     } catch (e) {}
   }
@@ -1105,6 +1212,7 @@
       if (Array.isArray(data.customBaieStrokes)) customBaieStrokes = data.customBaieStrokes;
       if (data.currentProjectId) currentProjectId = data.currentProjectId;
       if (data.currentProjectName) currentProjectName = data.currentProjectName;
+      if (data.phaseLabels && typeof data.phaseLabels === 'object') PHASE_LABELS = { ...PHASE_LABELS, ...data.phaseLabels };
     } catch (e) {}
   }
 
@@ -1504,7 +1612,7 @@
       maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
     };
     list.forEach(el => {
-      if (el.type === 'wall' || (el.type === 'vault' && !isRadialVault(el))) { track(el.x1, el.y1); track(el.x2, el.y2); }
+      if (el.type === 'wall' || el.type === 'dim' || (el.type === 'vault' && !isRadialVault(el))) { track(el.x1, el.y1); track(el.x2, el.y2); }
       else if (isRadialVault(el)) { getRadialVaultCorners(el).forEach(c => track(c.x, c.y)); }
       else if (el.type === 'arc') { trackArcExact(el, track); }
       else if (el.type === 'pier' || el.type === 'note' || el.type === 'baie' || el.type === 'ornament') { track(el.x, el.y); }
@@ -1522,7 +1630,7 @@
   function translateElement(el, dx, dy) {
     if (isRadialVault(el)) {
       el.cx += dx; el.cy += dy;
-    } else if (el.type === 'wall' || el.type === 'vault') {
+    } else if (el.type === 'wall' || el.type === 'vault' || el.type === 'dim') {
       el.x1 += dx; el.y1 += dy; el.x2 += dx; el.y2 += dy;
     } else if (el.type === 'arc') {
       el.x1 += dx; el.y1 += dy; el.x2 += dx; el.y2 += dy;
@@ -1755,6 +1863,7 @@
     if (el.type === 'baie' || el.type === 'ornament') return Math.hypot(p.x - el.x, p.y - el.y) <= Math.max(tol, (el.size || 10) * 0.7);
     if (el.type === 'pier') return Math.hypot(p.x - el.x, p.y - el.y) <= Math.max(tol, (el.size || 7) + 4);
     if (el.type === 'note') return Math.hypot(p.x - el.x, p.y - el.y) <= tol;
+    if (el.type === 'dim') return distToSegment(p, { x: el.x1, y: el.y1 }, { x: el.x2, y: el.y2 }) <= tol;
     return false;
   }
 
@@ -1861,46 +1970,77 @@
   }
 
   // --- AJOUT D'ÉLÉMENTS ---
+  function mirrorPt(x, y) {
+    const dx = x - symAxis.x, dy = y - symAxis.y;
+    const c = Math.cos(symAxis.angle), s = Math.sin(symAxis.angle);
+    const u = dx * c + dy * s;
+    const v = -dx * s + dy * c;
+    return {
+      x: symAxis.x + u * c + v * s,
+      y: symAxis.y + u * s - v * c
+    };
+  }
+  function mirrorAng(a) {
+    return 2 * symAxis.angle - a;
+  }
+  function distToSymAxis(x, y) {
+    const dx = x - symAxis.x, dy = y - symAxis.y;
+    return Math.abs(-dx * Math.sin(symAxis.angle) + dy * Math.cos(symAxis.angle));
+  }
   function mirrorArc(el) {
-    const m = { ...el, id: genId(), x1: el.x2, y1: -el.y2, x2: el.x1, y2: -el.y1 };
+    const p1 = mirrorPt(el.x2, el.y2), p2 = mirrorPt(el.x1, el.y1);
+    const m = { ...el, id: genId(), x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y };
     if (el.cx !== undefined) {
-      m.cx = el.cx; m.cy = -el.cy;
+      const pc = mirrorPt(el.cx, el.cy);
+      m.cx = pc.x; m.cy = pc.y;
       m.rx = el.rx; m.ry = el.ry;
-      m.a1 = -el.a2; m.a2 = -el.a1;
+      m.a1 = mirrorAng(el.a2); m.a2 = mirrorAng(el.a1);
     }
     return m;
   }
 
   function addElementWithSymmetry(el) {
+    if (el.phase === undefined) el.phase = activePhase;
     elements.push(el);
-    if (!symmetryMode || el.type === 'note') return;
+    if (!symmetryMode || el.type === 'note' || el.type === 'dim') return;
     if (el.type === 'wall') {
-      if (Math.abs(el.y1) < 1 && Math.abs(el.y2) < 1) return;
-      elements.push({ ...el, id: genId(), y1: -el.y1, y2: -el.y2 });
+      if (distToSymAxis(el.x1, el.y1) < 1 && distToSymAxis(el.x2, el.y2) < 1) return;
+      const p1 = mirrorPt(el.x1, el.y1), p2 = mirrorPt(el.x2, el.y2);
+      elements.push({ ...el, id: genId(), x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y });
     } else if (el.type === 'arc') {
       const m = mirrorArc(el);
       const same = Math.hypot(el.x1 - m.x1, el.y1 - m.y1) < 2 && Math.hypot(el.x2 - m.x2, el.y2 - m.y2) < 2;
       if (!same) elements.push(m);
     } else if (el.type === 'vault') {
       if (el.mode === 'radial' || el.mode === 'radial_tri') {
-        const sameAxis = Math.abs(el.cy) < 2 && Math.abs(el.a1 + el.a2) < 0.08;
-        if (!sameAxis) elements.push({ ...el, id: genId(), cy: -el.cy, a1: -el.a1, a2: -el.a2 });
-      } else if (Math.abs(el.y1 + el.y2) >= 2) {
-        elements.push({ ...el, id: genId(), y1: -el.y1, y2: -el.y2 });
+        const pc = mirrorPt(el.cx, el.cy);
+        const sameAxis = distToSymAxis(el.cx, el.cy) < 2 && Math.abs((el.a1 + el.a2) - 2 * symAxis.angle) < 0.08;
+        if (!sameAxis) elements.push({ ...el, id: genId(), cx: pc.x, cy: pc.y, a1: mirrorAng(el.a1), a2: mirrorAng(el.a2) });
+      } else {
+        const p1 = mirrorPt(el.x1, el.y1), p2 = mirrorPt(el.x2, el.y2);
+        const same = Math.hypot((el.x1+el.x2)/2 - (p1.x+p2.x)/2, (el.y1+el.y2)/2 - (p1.y+p2.y)/2) < 2;
+        if (!same) elements.push({ ...el, id: genId(), x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y });
       }
     } else if (el.type === 'pier') {
-      if (Math.abs(el.y) >= 2) elements.push({ ...el, id: genId(), y: -el.y });
+      if (distToSymAxis(el.x, el.y) >= 2) {
+        const pm = mirrorPt(el.x, el.y);
+        elements.push({ ...el, id: genId(), x: pm.x, y: pm.y });
+      }
     } else if (el.type === 'baie' || el.type === 'ornament') {
-      if (Math.abs(el.y) >= 2) {
-        const mCurved = el.curved ? { ...el.curved, cy: -el.curved.cy, ang: -el.curved.ang } : null;
+      if (distToSymAxis(el.x, el.y) >= 2) {
+        const pm = mirrorPt(el.x, el.y);
+        const mCurved = el.curved ? { ...el.curved, cx: mirrorPt(el.curved.cx, el.curved.cy).x, cy: mirrorPt(el.curved.cx, el.curved.cy).y, ang: mirrorAng(el.curved.ang) } : null;
         const mSide = el.curved ? (el.side || 1) : -(el.side || 1);
-        elements.push({ ...el, id: genId(), y: -el.y, angle: -el.angle, side: mSide, curved: mCurved });
+        elements.push({ ...el, id: genId(), x: pm.x, y: pm.y, angle: mirrorAng(el.angle || 0), side: mSide, curved: mCurved });
       }
     }
   }
 
   function eraseAt(worldPt) {
-    const hit = hitTestElement(worldPt);
+    let allowed = null;
+    if (eraserMode === 'ornament') allowed = ['ornament'];
+    else if (eraserMode === 'details') allowed = ['ornament', 'baie', 'pier', 'note', 'dim'];
+    const hit = hitTestElement(worldPt, allowed);
     if (hit) { elements = elements.filter(e => e.id !== hit.id); render(); return true; }
     return false;
   }
@@ -1925,6 +2065,38 @@
 
     const wPt = screenToWorld(sx, sy);
 
+    // Mode Main (Déplacement de la vue sans risque d'ajouter d'élément)
+    if (step === 2 && currentTool === 'pan') {
+      isPanning = true; lastPanScreen = { x: sx, y: sy }; return;
+    }
+
+    // Étalonnage du fond de plan en 2 clics
+    if (bgCalibrating && bgImage) {
+      bgCalibPts.push(wPt);
+      if (bgCalibPts.length === 2) {
+        const pxDist = Math.hypot(bgCalibPts[1].x - bgCalibPts[0].x, bgCalibPts[1].y - bgCalibPts[0].y);
+        bgCalibrating = false; bgCalibPts = [];
+        if (pxDist > 5) {
+          const val = prompt("Distance réelle entre ces deux points (en mètres) :", "10");
+          const realM = parseFloat((val || '').replace(',', '.'));
+          if (realM > 0.1) {
+            const targetPx = realM * pxPerMeter();
+            const factor = targetPx / pxDist;
+            bgConfig.scale *= factor;
+            showToast(`Fond de plan étalonné (${realM} m)`);
+          }
+        }
+      } else {
+        showToast("Clique sur le 2ᵉ point de référence sur le fond de plan");
+      }
+      render(); return;
+    }
+
+    // Placement d'un nouvel axe de symétrie par glisser
+    if (settingSymAxis) {
+      isDrawing = true; startWorld = snapPoint(wPt); currentWorld = startWorld; render(); return;
+    }
+
     if (step === 1) { isDrawing = true; rawStroke = [wPt]; render(); return; }
 
     if (step === 3) {
@@ -1941,6 +2113,16 @@
       return;
     }
 
+    if (currentTool === 'move') {
+      const hit = hitTestElement(wPt);
+      if (hit) {
+        draggingEl = hit; dragLastWorld = wPt;
+        showToast("Glisse pour déplacer l'élément");
+      } else {
+        isPanning = true; lastPanScreen = { x: sx, y: sy };
+      }
+      render(); return;
+    }
     if (currentTool === 'eraser') { isDrawing = true; if (eraseAt(wPt)) saveHistory(); return; }
     if (currentTool === 'pier') {
       // Si on touche une pile existante, on lui applique le style et la taille actuels (pratique pour redimensionner)
@@ -1963,6 +2145,9 @@
       }
       if (pierStyle === 'custom' && customPierStrokes.length === 0) {
         openShapeModal('pier'); return;
+      }
+      if (seriesCount > 1) {
+        isDrawing = true; startWorld = snapPoint(wPt); currentWorld = startWorld; render(); return;
       }
       const sPt = snapPoint(wPt);
       const strokesCopy = pierStyle === 'custom' ? JSON.parse(JSON.stringify(customPierStrokes)) : null;
@@ -2021,7 +2206,18 @@
         : (forceGrid
             ? (findWallOrArcAttachment(snapFullGridPt(wPt), 45, wPt) || findWallOrArcAttachment(wPt, 40))
             : findWallOrArcAttachment(wPt, 40));
-      if (!att) { showToast("Touche près d'un mur ou d'une intersection pour poser l'ornement"); return; }
+      const isFreeArch = ['spiral_stair', 'altar', 'steps', 'tomb'].includes(ornamentStyle);
+      if (seriesCount > 1) {
+        isDrawing = true; startWorld = snapPoint(wPt); currentWorld = startWorld; render(); return;
+      }
+      if (!att) {
+        if (isFreeArch) {
+          const sp = snapPoint(wPt);
+          att = { x: sp.x, y: sp.y, angle: 0, side: 1, zone: 'autre' };
+        } else {
+          showToast("Touche près d'un mur ou d'une intersection pour poser l'ornement"); return;
+        }
+      }
       if (interOrn) { att.x = interOrn.x; att.y = interOrn.y; }
       addElementWithSymmetry({
         id: genId(), type: 'ornament', x: att.x, y: att.y, angle: att.angle,
@@ -2067,6 +2263,19 @@
       render(); return;
     }
 
+    if (isPanning && lastPanScreen && pointers.size === 1) {
+      view.x += sx - lastPanScreen.x;
+      view.y += sy - lastPanScreen.y;
+      lastPanScreen = { x: sx, y: sy };
+      render(); return;
+    }
+    if (draggingEl && dragLastWorld && pointers.size === 1) {
+      const wPtD = screenToWorld(sx, sy);
+      const dx = wPtD.x - dragLastWorld.x, dy = wPtD.y - dragLastWorld.y;
+      translateElement(draggingEl, dx, dy);
+      dragLastWorld = wPtD;
+      render(); return;
+    }
     if (scaleOpen && scaleRectSel && pointers.size === 1) {
       const wPtS = screenToWorld(sx, sy);
       scaleRectSel.x2 = wPtS.x; scaleRectSel.y2 = wPtS.y;
@@ -2109,6 +2318,25 @@
   function endPointer(e) {
     pointers.delete(e.pointerId);
     if (pointers.size < 2) isPinching = false;
+    if (isPanning && pointers.size === 0) { isPanning = false; lastPanScreen = null; return; }
+    if (draggingEl && pointers.size === 0) {
+      draggingEl = null; dragLastWorld = null;
+      saveHistory(); render(); return;
+    }
+    if (settingSymAxis && isDrawing && pointers.size === 0) {
+      isDrawing = false; settingSymAxis = false;
+      if (startWorld && currentWorld && Math.hypot(currentWorld.x - startWorld.x, currentWorld.y - startWorld.y) > 10 / view.scale) {
+        symAxis = {
+          x: startWorld.x, y: startWorld.y,
+          angle: Math.atan2(currentWorld.y - startWorld.y, currentWorld.x - startWorld.x)
+        };
+        showToast("Nouvel axe de symétrie défini");
+      } else {
+        symAxis = { x: 0, y: 0, angle: 0 };
+        showToast("Axe de symétrie réinitialisé à l'horizontale");
+      }
+      startWorld = null; currentWorld = null; updateUI(); render(); return;
+    }
 
     if (step === 3 && mergeRectSel && pointers.size === 0) {
       const r = mergeRectSel;
@@ -2189,7 +2417,32 @@
         if (startWorld && currentWorld) {
           const dist = Math.hypot(currentWorld.x - startWorld.x, currentWorld.y - startWorld.y);
           if (dist > 8 / view.scale) {
-            if (currentTool === 'cut') {
+            if (currentTool === 'measure') {
+              const distM = toMeters(dist).toFixed(2);
+              elements.push({ id: genId(), type: 'dim', x1: startWorld.x, y1: startWorld.y, x2: currentWorld.x, y2: currentWorld.y, zone: 'autre', phase: activePhase });
+              saveHistory();
+              showToast(`Cote posée : ${distM} m`);
+            } else if (currentTool === 'pier' && seriesCount > 1) {
+              const strokesCopy = pierStyle === 'custom' ? JSON.parse(JSON.stringify(customPierStrokes)) : null;
+              for (let k = 0; k < seriesCount; k++) {
+                const t = k / (seriesCount - 1);
+                const px = startWorld.x + t * (currentWorld.x - startWorld.x);
+                const py = startWorld.y + t * (currentWorld.y - startWorld.y);
+                addElementWithSymmetry({ id: genId(), type: 'pier', x: px, y: py, style: pierStyle, base: pierBase, size: pierSize, strokes: strokesCopy, zone: 'autre' });
+              }
+              saveHistory();
+              showToast(`${seriesCount} piles posées en série`);
+            } else if (currentTool === 'ornament' && seriesCount > 1) {
+              const ang = Math.atan2(currentWorld.y - startWorld.y, currentWorld.x - startWorld.x);
+              for (let k = 0; k < seriesCount; k++) {
+                const t = k / (seriesCount - 1);
+                const px = startWorld.x + t * (currentWorld.x - startWorld.x);
+                const py = startWorld.y + t * (currentWorld.y - startWorld.y);
+                addElementWithSymmetry({ id: genId(), type: 'ornament', x: px, y: py, angle: ang, side: ornamentFlip, flipX: 1, size: ornamentSize, style: ornamentStyle, base: ornamentBase, zone: 'autre' });
+              }
+              saveHistory();
+              showToast(`${seriesCount} ornements posés en série`);
+            } else if (currentTool === 'cut') {
               cutAlongSpan(startWorld, currentWorld);
             } else if (currentTool === 'arc' && arcMode === 'chapel') {
               const parts = buildRadiatingChapel(startWorld, currentWorld, activeRadialCenter);
@@ -2221,7 +2474,7 @@
               addElementWithSymmetry({
                 id: genId(), type: currentTool, mode: currentTool === 'vault' ? vaultMode : undefined,
                 x1: startWorld.x, y1: startWorld.y, x2: currentWorld.x, y2: currentWorld.y,
-                style: wallStyle, oculus: currentTool === 'vault' ? vaultOculus : false, zone: z
+                style: wallStyle, thickness: wallThickness, oculus: currentTool === 'vault' ? vaultOculus : false, zone: z
               });
               saveHistory();
             }
@@ -2254,6 +2507,7 @@
     if (step === 3 && selectedIds.has(el.id)) return '#1d4ed8';
     if (step === 3 && el.type === 'merged') return '#7c3aed';
     if (step === 1 || scaleOpen) return ZONE_COLORS[el.zone] || '#1a1a1a';
+    if (showPhases && el.phase && PHASE_COLORS[el.phase]) return PHASE_COLORS[el.phase];
     return '#1a1a1a';
   }
 
@@ -2594,7 +2848,7 @@
       ctx.beginPath();
       ctx.moveTo(el.x1, el.y1); ctx.lineTo(el.x2, el.y2);
       ctx.strokeStyle = color;
-      ctx.lineWidth = el.style === 'dashed' ? 4 : (isSelected ? 9 : 7);
+      const tw = el.thickness || 7; ctx.lineWidth = el.style === 'dashed' ? Math.max(3, tw * 0.58) : (isSelected ? tw + 2 : tw);
       ctx.lineCap = 'round';
       if (el.style === 'dashed') ctx.setLineDash([8, 8]);
       ctx.stroke();
@@ -2604,14 +2858,14 @@
       ctx.beginPath();
       ctx.ellipse(g.cx, g.cy, Math.max(0.5, g.rx), Math.max(0.5, g.ry), 0, g.a1, g.a2, false);
       ctx.strokeStyle = color;
-      ctx.lineWidth = el.style === 'dashed' ? 4 : (isSelected ? 9 : 7);
+      const tw = el.thickness || 7; ctx.lineWidth = el.style === 'dashed' ? Math.max(3, tw * 0.58) : (isSelected ? tw + 2 : tw);
       ctx.lineCap = 'round';
       if (el.style === 'dashed') ctx.setLineDash([8, 8]);
       ctx.stroke();
     }
     else if (el.type === 'merged') {
       ctx.strokeStyle = color;
-      ctx.lineWidth = el.style === 'dashed' ? 4 : (isSelected ? 9 : 7);
+      const tw = el.thickness || 7; ctx.lineWidth = el.style === 'dashed' ? Math.max(3, tw * 0.58) : (isSelected ? tw + 2 : tw);
       ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       if (el.style === 'dashed') ctx.setLineDash([8, 8]);
       el.parts.forEach(sub => {
@@ -2873,6 +3127,47 @@
         }
         ctx.fillStyle = col;
         ctx.beginPath(); ctx.arc(0, cy, r, 0, Math.PI * 2); ctx.fill();
+      } else if (el.style === 'spiral_stair') {
+        const r = s * 1.45;
+        ctx.strokeStyle = col; ctx.lineWidth = 1.4;
+        ctx.fillStyle = '#f8f6f1';
+        ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.arc(0, 0, r * 0.22, 0, Math.PI * 2); ctx.fill();
+        ctx.lineWidth = 0.9;
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * r * 0.22, Math.sin(a) * r * 0.22);
+          ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+          ctx.stroke();
+        }
+      } else if (el.style === 'altar') {
+        const aw = s * 2.2, ah = s * 1.25;
+        ctx.fillStyle = '#f8f6f1'; ctx.strokeStyle = col; ctx.lineWidth = 1.4;
+        ctx.fillRect(-aw / 2, -ah / 2, aw, ah);
+        ctx.strokeRect(-aw / 2, -ah / 2, aw, ah);
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.moveTo(-s * 0.32, 0); ctx.lineTo(s * 0.32, 0);
+        ctx.moveTo(0, -s * 0.32); ctx.lineTo(0, s * 0.32);
+        ctx.stroke();
+      } else if (el.style === 'steps') {
+        const sw = s * 3.0, sh = s * 1.3;
+        ctx.strokeStyle = col; ctx.lineWidth = 1.1;
+        for (let i = -1; i <= 1; i++) {
+          const yy = i * (sh * 0.35);
+          ctx.beginPath(); ctx.moveTo(-sw / 2, yy); ctx.lineTo(sw / 2, yy); ctx.stroke();
+        }
+      } else if (el.style === 'tomb') {
+        const tw = s * 2.2, th = s * 1.05;
+        ctx.fillStyle = '#f8f6f1'; ctx.strokeStyle = col; ctx.lineWidth = 1.2;
+        ctx.fillRect(-tw / 2, -th / 2, tw, th);
+        ctx.strokeRect(-tw / 2, -th / 2, tw, th);
+        ctx.beginPath();
+        ctx.moveTo(-tw / 2, -th / 2); ctx.lineTo(tw / 2, th / 2);
+        ctx.moveTo(tw / 2, -th / 2); ctx.lineTo(-tw / 2, th / 2);
+        ctx.stroke();
       } else {
         // Pilastre ou Contrefort (1/1 rectangulaire adossé)
         const pw = el.style === 'buttress' ? s * 1.2 : s * 1.4;
@@ -2901,6 +3196,34 @@
         ctx.fillRect(-pw / 2, side > 0 ? 1 : -1 - ph, pw, ph);
       }
     }
+    else if (el.type === 'dim') {
+      const dx = el.x2 - el.x1, dy = el.y2 - el.y1;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 1) { ctx.restore(); return; }
+      const ang = Math.atan2(dy, dx);
+      const nx = -Math.sin(ang) * 5 / view.scale, ny = Math.cos(ang) * 5 / view.scale;
+      ctx.strokeStyle = '#0f766e'; ctx.lineWidth = 1.4 / view.scale; ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(el.x1, el.y1); ctx.lineTo(el.x2, el.y2);
+      ctx.moveTo(el.x1 - nx, el.y1 - ny); ctx.lineTo(el.x1 + nx, el.y1 + ny);
+      ctx.moveTo(el.x2 - nx, el.y2 - ny); ctx.lineTo(el.x2 + nx, el.y2 + ny);
+      ctx.stroke();
+      const mx = (el.x1 + el.x2) / 2, my = (el.y1 + el.y2) / 2;
+      const label = `${toMeters(dist).toFixed(2)} m`;
+      ctx.save();
+      ctx.translate(mx, my);
+      let rot = ang;
+      if (rot > Math.PI / 2 || rot < -Math.PI / 2) rot += Math.PI;
+      ctx.rotate(rot);
+      ctx.font = `bold ${11 / view.scale}px sans-serif`;
+      const tw = ctx.measureText(label).width;
+      ctx.fillStyle = 'rgba(248, 246, 241, 0.9)';
+      ctx.fillRect(-tw / 2 - 3 / view.scale, -14 / view.scale, tw + 6 / view.scale, 13 / view.scale);
+      ctx.fillStyle = '#0f766e';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+      ctx.fillText(label, 0, -2 / view.scale);
+      ctx.restore();
+    }
     else if (el.type === 'note') {
       ctx.fillStyle = '#dc2626';
       ctx.beginPath(); ctx.arc(el.x, el.y, 11 / view.scale, 0, Math.PI * 2); ctx.fill();
@@ -2916,6 +3239,21 @@
       }
     }
     ctx.restore();
+
+    if (showNorth) {
+      ctx.save();
+      const nx = rect.width - 28, ny = 56;
+      ctx.translate(nx, ny);
+      ctx.rotate(northAngle * Math.PI / 180);
+      ctx.fillStyle = 'rgba(255,255,255,0.88)';
+      ctx.strokeStyle = '#dcd7cc'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(0, 0, 17, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#1f2937';
+      ctx.beginPath(); ctx.moveTo(0, -12); ctx.lineTo(4.5, 4); ctx.lineTo(0, 1); ctx.lineTo(-4.5, 4); ctx.closePath(); ctx.fill();
+      ctx.font = 'bold 8px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillText('N', 0, 5);
+      ctx.restore();
+    }
   }
 
   function render() {
@@ -2925,6 +3263,15 @@
     ctx.save();
     ctx.translate(view.x, view.y);
     ctx.scale(view.scale, view.scale);
+
+    if (bgImage && bgConfig.visible) {
+      ctx.save();
+      ctx.globalAlpha = bgConfig.opacity;
+      const bw = bgImage.width * bgConfig.scale;
+      const bh = bgImage.height * bgConfig.scale;
+      ctx.drawImage(bgImage, bgConfig.x - bw / 2, bgConfig.y - bh / 2, bw, bh);
+      ctx.restore();
+    }
 
     if (snapMode || forceGrid || step === 1) {
       const tl = screenToWorld(0, 0), br = screenToWorld(rect.width, rect.height);
@@ -2948,19 +3295,25 @@
     }
 
     if ((step === 2 && symmetryMode) || step === 1) {
-      const left = screenToWorld(0, 0).x, right = screenToWorld(rect.width, 0).x;
+      const span = Math.max(rect.width, rect.height) * 3 / view.scale;
+      const ca = Math.cos(symAxis.angle), sa = Math.sin(symAxis.angle);
       ctx.save();
-      ctx.strokeStyle = 'rgba(29, 78, 216, 0.28)'; ctx.lineWidth = 1.5 / view.scale;
+      ctx.strokeStyle = 'rgba(29, 78, 216, 0.30)'; ctx.lineWidth = 1.5 / view.scale;
       ctx.setLineDash([8 / view.scale, 6 / view.scale]);
-      ctx.beginPath(); ctx.moveTo(left, 0); ctx.lineTo(right, 0); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(symAxis.x - ca * span, symAxis.y - sa * span);
+      ctx.lineTo(symAxis.x + ca * span, symAxis.y + sa * span);
+      ctx.stroke();
       ctx.restore();
     }
 
-    elements.filter(e => e.type === 'vault').forEach(e => drawElement(e));
-    elements.filter(e => e.type === 'wall' || e.type === 'arc' || e.type === 'merged').forEach(e => drawElement(e));
-    elements.filter(e => e.type === 'baie' || e.type === 'ornament').forEach(e => drawElement(e));
-    elements.filter(e => e.type === 'pier').forEach(e => drawElement(e));
-    elements.filter(e => e.type === 'note').forEach(e => drawElement(e));
+    const vis = e => !(showPhases && hiddenPhases.has(e.phase || 'none'));
+    elements.filter(e => vis(e) && e.type === 'vault').forEach(e => drawElement(e));
+    elements.filter(e => vis(e) && (e.type === 'wall' || e.type === 'arc' || e.type === 'merged')).forEach(e => drawElement(e));
+    elements.filter(e => vis(e) && (e.type === 'baie' || e.type === 'ornament')).forEach(e => drawElement(e));
+    elements.filter(e => vis(e) && e.type === 'pier').forEach(e => drawElement(e));
+    elements.filter(e => vis(e) && e.type === 'dim').forEach(e => drawElement(e));
+    elements.filter(e => vis(e) && e.type === 'note').forEach(e => drawElement(e));
 
     // Ligne-guide radiale depuis le centre de l'abside
     if (step === 2 && isDrawing && activeRadialCenter && startWorld && currentWorld) {
@@ -2994,7 +3347,20 @@
     }
 
     if (step === 2 && isDrawing && startWorld && currentWorld && currentTool !== 'eraser') {
-      if (currentTool === 'cut') {
+      if (currentTool === 'measure') {
+        drawElement({ type: 'dim', x1: startWorld.x, y1: startWorld.y, x2: currentWorld.x, y2: currentWorld.y }, true);
+      } else if ((currentTool === 'pier' || currentTool === 'ornament') && seriesCount > 1) {
+        ctx.save();
+        ctx.strokeStyle = '#1d4ed8'; ctx.lineWidth = 1.5 / view.scale; ctx.setLineDash([4 / view.scale, 4 / view.scale]);
+        ctx.beginPath(); ctx.moveTo(startWorld.x, startWorld.y); ctx.lineTo(currentWorld.x, currentWorld.y); ctx.stroke();
+        for (let k = 0; k < seriesCount; k++) {
+          const t = k / (seriesCount - 1);
+          const px = startWorld.x + t * (currentWorld.x - startWorld.x);
+          const py = startWorld.y + t * (currentWorld.y - startWorld.y);
+          ctx.fillStyle = '#1d4ed8'; ctx.beginPath(); ctx.arc(px, py, 4 / view.scale, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+      } else if (currentTool === 'cut') {
         ctx.save();
         ctx.beginPath();
         ctx.moveTo(startWorld.x, startWorld.y); ctx.lineTo(currentWorld.x, currentWorld.y);
@@ -3101,7 +3467,7 @@
     const w = Math.ceil(bbox.w + pad * 2);
     const h = Math.ceil(bbox.h + pad * 2 + 34);
     const f = n => Number(n.toFixed(2));
-    let gVaults = '', gMerged = '', gWalls = '', gBaies = '', gOrnaments = '', gPiers = '', gNotes = '';
+    let gVaults = '', gMerged = '', gWalls = '', gBaies = '', gOrnaments = '', gPiers = '', gDims = '', gNotes = '';
 
     elements.forEach(el => {
       if (el.type === 'vault') {
@@ -3153,7 +3519,7 @@
           gVaults += `  <circle cx="${f(ox)}" cy="${f(oy)}" r="${f(oR*0.52)}" fill="none" stroke="#3f3f46" stroke-width="1.2"/>\n`;
         }
       } else if (el.type === 'merged') {
-        const dash = el.style === 'dashed' ? ' stroke-dasharray="8,8" stroke-width="4"' : ' stroke-width="7"';
+        const tw = el.thickness || 7; const swCol = (showPhases && el.phase && PHASE_COLORS[el.phase]) ? PHASE_COLORS[el.phase] : '#1a1a1a'; const dash = el.style === 'dashed' ? ` stroke-dasharray="8,8" stroke-width="${f(Math.max(3, tw*0.58))}"` : ` stroke-width="${f(tw)}"`;
         const dParts = el.parts.map(sub => {
           if (!sub.length) return '';
           let d = `M ${f(sub[0].x1)} ${f(sub[0].y1)}`;
@@ -3170,14 +3536,14 @@
         }).filter(Boolean).join(' ');
         gMerged += `  <path id="fusion-${el.id}" d="${dParts}" fill="none" stroke="#1a1a1a" stroke-linecap="round" stroke-linejoin="round"${dash}/>\n`;
       } else if (el.type === 'wall') {
-        const dash = el.style === 'dashed' ? ' stroke-dasharray="8,8" stroke-width="4"' : ' stroke-width="7"';
-        gWalls += `  <line x1="${f(el.x1)}" y1="${f(el.y1)}" x2="${f(el.x2)}" y2="${f(el.y2)}" stroke="#1a1a1a" stroke-linecap="round"${dash}/>\n`;
+        const tw = el.thickness || 7; const swCol = (showPhases && el.phase && PHASE_COLORS[el.phase]) ? PHASE_COLORS[el.phase] : '#1a1a1a'; const dash = el.style === 'dashed' ? ` stroke-dasharray="8,8" stroke-width="${f(Math.max(3, tw*0.58))}"` : ` stroke-width="${f(tw)}"`;
+        gWalls += `  <line x1="${f(el.x1)}" y1="${f(el.y1)}" x2="${f(el.x2)}" y2="${f(el.y2)}" stroke="${swCol}" stroke-linecap="round"${dash}/>\n`;
       } else if (el.type === 'arc') {
         const g = getArcGeom(el);
         const span = normAngle(g.a2 - g.a1);
         const largeArc = span > Math.PI ? 1 : 0;
-        const dash = el.style === 'dashed' ? ' stroke-dasharray="8,8" stroke-width="4"' : ' stroke-width="7"';
-        gWalls += `  <path d="M ${f(el.x1)} ${f(el.y1)} A ${f(g.rx)} ${f(g.ry)} 0 ${largeArc} 1 ${f(el.x2)} ${f(el.y2)}" fill="none" stroke="#1a1a1a" stroke-linecap="round"${dash}/>\n`;
+        const tw = el.thickness || 7; const swCol = (showPhases && el.phase && PHASE_COLORS[el.phase]) ? PHASE_COLORS[el.phase] : '#1a1a1a'; const dash = el.style === 'dashed' ? ` stroke-dasharray="8,8" stroke-width="${f(Math.max(3, tw*0.58))}"` : ` stroke-width="${f(tw)}"`;
+        gWalls += `  <path d="M ${f(el.x1)} ${f(el.y1)} A ${f(g.rx)} ${f(g.ry)} 0 ${largeArc} 1 ${f(el.x2)} ${f(el.y2)}" fill="none" stroke="${swCol}" stroke-linecap="round"${dash}/>\n`;
       } else if (el.type === 'pier') {
         const s = el.size || 7, pd = buildPierData(el);
         const ptsToD = (pts, close = false) =>
@@ -3285,6 +3651,27 @@
             shape += svgPoly(pts);
           }
           shape += `<circle cx="0" cy="${f(cy)}" r="${f(r)}" fill="#1a1a1a"/>`;
+        } else if (el.style === 'spiral_stair') {
+          const r = s * 1.45;
+          shape += `<circle cx="0" cy="0" r="${f(r)}" fill="#ffffff" stroke="#1a1a1a" stroke-width="1.4"/>`;
+          shape += `<circle cx="0" cy="0" r="${f(r*0.22)}" fill="#1a1a1a"/>`;
+          for (let i = 0; i < 10; i++) {
+            const a = (i / 10) * Math.PI * 2;
+            shape += `<line x1="${f(Math.cos(a)*r*0.22)}" y1="${f(Math.sin(a)*r*0.22)}" x2="${f(Math.cos(a)*r)}" y2="${f(Math.sin(a)*r)}" stroke="#1a1a1a" stroke-width="0.9"/>`;
+          }
+        } else if (el.style === 'altar') {
+          const aw = s * 2.2, ah = s * 1.25;
+          shape += `<rect x="${f(-aw/2)}" y="${f(-ah/2)}" width="${f(aw)}" height="${f(ah)}" fill="#ffffff" stroke="#1a1a1a" stroke-width="1.4"/>`;
+          shape += `<line x1="${f(-s*0.32)}" y1="0" x2="${f(s*0.32)}" y2="0" stroke="#1a1a1a" stroke-width="0.9"/><line x1="0" y1="${f(-s*0.32)}" x2="0" y2="${f(s*0.32)}" stroke="#1a1a1a" stroke-width="0.9"/>`;
+        } else if (el.style === 'steps') {
+          const sw = s * 3.0, sh = s * 1.3;
+          for (let i = -1; i <= 1; i++) {
+            shape += `<line x1="${f(-sw/2)}" y1="${f(i*sh*0.35)}" x2="${f(sw/2)}" y2="${f(i*sh*0.35)}" stroke="#1a1a1a" stroke-width="1.1"/>`;
+          }
+        } else if (el.style === 'tomb') {
+          const tw = s * 2.2, th = s * 1.05;
+          shape += `<rect x="${f(-tw/2)}" y="${f(-th/2)}" width="${f(tw)}" height="${f(th)}" fill="#ffffff" stroke="#1a1a1a" stroke-width="1.2"/>`;
+          shape += `<line x1="${f(-tw/2)}" y1="${f(-th/2)}" x2="${f(tw/2)}" y2="${f(th/2)}" stroke="#1a1a1a" stroke-width="1.1"/><line x1="${f(tw/2)}" y1="${f(-th/2)}" x2="${f(-tw/2)}" y2="${f(th/2)}" stroke="#1a1a1a" stroke-width="1.1"/>`;
         } else {
           const pw = el.style === 'buttress' ? s * 1.2 : s * 1.4;
           const ph = el.style === 'buttress' ? s * 1.95 : s * 0.85;
@@ -3305,6 +3692,11 @@
           shape += `<rect x="${f(-pw/2)}" y="${f(py)}" width="${f(pw)}" height="${f(ph)}" fill="#1a1a1a"/>`;
         }
         gOrnaments += `  <g transform="translate(${f(el.x)},${f(el.y)}) rotate(${f(deg)})">${shape}</g>\n`;
+      } else if (el.type === 'dim') {
+        const dist = Math.hypot(el.x2 - el.x1, el.y2 - el.y1);
+        const mx = (el.x1 + el.x2) / 2, my = (el.y1 + el.y2) / 2;
+        gDims += `  <line x1="${f(el.x1)}" y1="${f(el.y1)}" x2="${f(el.x2)}" y2="${f(el.y2)}" stroke="#0f766e" stroke-width="1.2"/>\n`;
+        gDims += `  <text x="${f(mx)}" y="${f(my-4)}" text-anchor="middle" fill="#0f766e" font-family="sans-serif" font-size="11" font-weight="bold">${toMeters(dist).toFixed(2)} m</text>\n`;
       } else if (el.type === 'note') {
         gNotes += `  <circle cx="${f(el.x)}" cy="${f(el.y)}" r="10" fill="#dc2626"/>\n`;
         gNotes += `  <text x="${f(el.x)}" y="${f(el.y+4)}" text-anchor="middle" fill="#fff" font-family="sans-serif" font-size="11" font-weight="bold">${el.num}</text>\n`;
@@ -3327,8 +3719,10 @@
 <g id="murs_fusionnes">\n${gMerged}</g>
 <g id="murs_individuels">\n${gWalls}</g>
 <g id="baies">\n${gBaies}</g>\n<g id="ornements">\n${gOrnaments}</g>\n<g id="piliers">\n${gPiers}</g>
+<g id="cotes">\n${gDims}</g>
 <g id="annotations">\n${gNotes}</g>
 <g id="echelle">\n${gScale}</g>
+${showNorth ? `<g id="nord" transform="translate(${f(minX + w - 28)},${f(minY + 28)}) rotate(${f(northAngle)})"><path d="M 0 -12 L 5 5 L 0 1 L -5 5 Z" fill="#1a1a1a"/><text x="0" y="15" text-anchor="middle" font-family="sans-serif" font-size="9" font-weight="bold" fill="#1a1a1a">N</text></g>` : ''}
 </svg>`;
 
     const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
@@ -3338,6 +3732,29 @@
     a.download = `plan-eglise-${new Date().toISOString().slice(0,10)}.svg`;
     a.click();
     URL.revokeObjectURL(url);
+  }
+
+  function exportPNG() {
+    if (elements.length === 0) return alert("Le plan est vide.");
+    const savedView = { ...view };
+    const savedSnap = snapMode, savedForce = forceGrid;
+    snapMode = false; forceGrid = false;
+    fitViewToElements();
+    render();
+    const out = document.createElement('canvas');
+    out.width = canvas.width; out.height = canvas.height;
+    const octx = out.getContext('2d');
+    octx.fillStyle = '#ffffff';
+    octx.fillRect(0, 0, out.width, out.height);
+    octx.drawImage(canvas, 0, 0);
+    const url = out.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `plan-eglise-${new Date().toISOString().slice(0,10)}.png`;
+    a.click();
+    view = savedView; snapMode = savedSnap; forceGrid = savedForce;
+    render();
+    showToast("Image PNG exportée");
   }
 
   // =========================================================================
@@ -3372,8 +3789,11 @@
         baie: "Baie : toucher un mur pour poser, ou toucher une baie existante pour inverser son sens",
         ornament: "Ornement : toucher un mur/coin pour poser, ou toucher un ornement pour le pivoter de 90°",
         scale: "Ajuste en mètres (courbes et jonctions synchronisées)",
+        pan: "Main : glisser pour déplacer le plan et pincer pour zoomer sans risque",
+        move: "Déplacer : glisser un élément pour le repositionner (ou le fond pour naviguer)",
+        measure: "Mètre : glisser entre deux points pour mesurer et poser une cote",
         note: "Note : toucher pour épingler une observation",
-        eraser: "Gomme : toucher un élément pour le supprimer"
+        eraser: eraserMode === 'ornament' ? "Gomme ornements : n'efface que les ornements (murs protégés)" : (eraserMode === 'details' ? "Gomme détails : efface tout sauf les murs et absides" : "Gomme : toucher un élément pour le supprimer")
       };
       pill.textContent = (forceGrid ? "[Grille] " : "") + (h[currentTool] || "");
     } else {
@@ -3422,6 +3842,10 @@
           <button class="top-btn grid-lock ${forceGrid?'active':''}" id="btnForceGrid" title="Forcer le tracé sur le quadrillage principal">⊞ Grille</button>
           <button class="top-btn grid-lock ${snapIntersections?'active':''}" id="btnSnapInter" title="Aimanter sur les intersections et coins de murs">✛ Intersec.</button>
           <button class="top-btn ${symmetryMode?'active':''}" id="btnSym">Symétrie</button>
+          ${symmetryMode ? `<button class="top-btn ${settingSymAxis?'active':''}" id="btnSymAxis" title="Tracer un nouvel axe de symétrie (ou clic court pour réinitialiser)">⌖ Axe</button>` : ''}
+          <button class="top-btn ${showPhases?'active':''}" id="btnPhases" title="Afficher/choisir la phase chronologique">🎨 ${showPhases ? PHASE_LABELS[activePhase] : 'Phases'}</button>
+          <button class="top-btn ${bgImage?'active':''}" id="btnBgOpen" title="Fond de plan calibré (JPG/PNG)">🖼️ Fond</button>
+          <button class="top-btn" id="btnNorth" title="Pivoter la flèche du Nord de 15°">🧭 Nord (${northAngle}°)</button>
           <button class="top-btn" id="btnProjects" title="Sauvegarder ou charger un projet">💾</button>
           <button class="top-btn" id="btnPredraw" title="Tableau de mesures & pré-dessin">📐</button>
           <button class="top-btn" id="btnHelpTop" title="Aide : détail de toutes les formes" style="font-weight:800; padding:0 9px;">?</button>
@@ -3434,6 +3858,12 @@
         updateUI(); render();
       };
       document.getElementById('btnSym').onclick = () => { symmetryMode = !symmetryMode; updateUI(); render(); };
+      const bSymAxis = document.getElementById('btnSymAxis');
+      if (bSymAxis) bSymAxis.onclick = () => { settingSymAxis = !settingSymAxis; updateUI(); showToast(settingSymAxis ? "Glisse pour orienter l'axe (ou clic court pour réinitialiser)" : "Annulé"); };
+      const bPhases = document.getElementById('btnPhases');
+      if (bPhases) bPhases.onclick = openPhasesModal;
+      const bBgOpen = document.getElementById('btnBgOpen');
+      if (bBgOpen) bBgOpen.onclick = () => document.getElementById('bgModal').classList.add('open');
       document.getElementById('btnHelpTop').onclick = () => openHelpModal(currentTool === 'pier' ? 'piers' : (currentTool === 'baie' ? 'baies' : 'all'));
       document.getElementById('btnNextStep').onclick = () => setStep(3);
 
@@ -3441,8 +3871,13 @@
         subBar.innerHTML = `<div class="sub-row">
           <button class="sub-btn ${wallStyle==='solid'?'active':''}" data-ws="solid">Mur plein</button>
           <button class="sub-btn ${wallStyle==='dashed'?'active':''}" data-ws="dashed">Restitué (---)</button>
+          <button class="sub-btn ${wallThickness===4?'active':''}" data-wt="4">Fin</button>
+          <button class="sub-btn ${wallThickness===7?'active':''}" data-wt="7">Normal</button>
+          <button class="sub-btn ${wallThickness===11?'active':''}" data-wt="11">Épais</button>
+          <button class="sub-btn ${wallThickness===16?'active':''}" data-wt="16">Massif</button>
         </div>`;
         subBar.querySelectorAll('[data-ws]').forEach(b => b.onclick = () => { wallStyle = b.dataset.ws; updateUI(); });
+        subBar.querySelectorAll('[data-wt]').forEach(b => b.onclick = () => { wallThickness = Number(b.dataset.wt); updateUI(); });
       } else if (!scaleOpen && currentTool === 'arc') {
         subBar.innerHTML = `<div class="sub-row">
           <button class="sub-btn ${arcMode==='simple'?'active':''}" data-am="simple">Abside simple</button>
@@ -3481,6 +3916,7 @@
             <button class="sub-btn" id="btnHelpPier" title="Détail des piles et socles" style="font-weight:800;">?</button>
             <button class="sub-btn" id="btnDrawPier" title="Dessiner une pile personnalisée">✏️</button>
             <button class="sub-btn ${pierBase!=='none'?'active':''}" id="btnPierBase" title="Socle / base autour de la pile">Socle : ${baseLabels[pierBase]}</button>
+            <button class="sub-btn ${seriesCount>1?'active':''}" id="btnSeries" title="Duplication en série (glisser pour répartir)">×${seriesCount}</button>
             <div class="size-stepper" title="Taille de la pile">
               <button id="btnPierMinus">−</button>
               <span>${diamM} m</span>
@@ -3548,11 +3984,16 @@
             <button class="sub-btn ${ornamentStyle==='quarter_engaged'?'active':''}" data-os="quarter_engaged">Quart col.</button>
             <button class="sub-btn ${ornamentStyle==='column'?'active':''}" data-os="column">Colonne</button>
             <button class="sub-btn ${ornamentStyle==='buttress'?'active':''}" data-os="buttress">Contrefort</button>
+            <button class="sub-btn ${ornamentStyle==='spiral_stair'?'active':''}" data-os="spiral_stair">Escalier vis</button>
+            <button class="sub-btn ${ornamentStyle==='altar'?'active':''}" data-os="altar">Autel</button>
+            <button class="sub-btn ${ornamentStyle==='steps'?'active':''}" data-os="steps">Marches</button>
+            <button class="sub-btn ${ornamentStyle==='tomb'?'active':''}" data-os="tomb">Tombe</button>
           </div>
           <div class="sub-row">
             <button class="sub-btn" id="btnHelpOrn" title="Détail des ornements" style="font-weight:800;">?</button>
             <button class="sub-btn ${ornamentFlip===-1?'active':''}" id="btnFlipOrn" title="Inverser le sens intérieur/extérieur">⇄ Sens</button>
             <button class="sub-btn ${ornamentBase!=='none'?'active':''}" id="btnOrnBase" title="Socle / contour de l'ornement (1/2, 1/4 ou 1/1)">Socle : ${oBaseLabels[ornamentBase]}</button>
+            <button class="sub-btn ${seriesCount>1?'active':''}" id="btnSeries" title="Duplication en série (glisser pour répartir)">×${seriesCount}</button>
             <div class="size-stepper" title="Taille de l'ornement">
               <button id="btnOrnMinus">−</button>
               <span>${osM} m</span>
@@ -3569,9 +4010,29 @@
         };
         document.getElementById('btnOrnMinus').onclick = () => { ornamentSize = Math.max(3, ornamentSize - 1.5); updateUI(); };
         document.getElementById('btnOrnPlus').onclick = () => { ornamentSize = Math.min(20, ornamentSize + 1.5); updateUI(); };
+      } else if (!scaleOpen && currentTool === 'eraser') {
+        subBar.innerHTML = `<div class="sub-row">
+          <button class="sub-btn ${eraserMode==='all'?'active':''}" data-em="all">Tout effacer</button>
+          <button class="sub-btn ${eraserMode==='ornament'?'active':''}" data-em="ornament">Ornements seuls</button>
+          <button class="sub-btn ${eraserMode==='details'?'active':''}" data-em="details">Détails (sans murs)</button>
+        </div>`;
+        subBar.querySelectorAll('[data-em]').forEach(b => b.onclick = () => { eraserMode = b.dataset.em; updateUI(); });
       } else subBar.innerHTML = '';
+      const bSeries = document.getElementById('btnSeries');
+      if (bSeries) bSeries.onclick = () => {
+        const seq = [1, 2, 3, 4, 5, 6, 8];
+        seriesCount = seq[(seq.indexOf(seriesCount) + 1) % seq.length];
+        updateUI();
+        showToast(seriesCount > 1 ? `Mode Série ×${seriesCount} : glisse du début à la fin` : "Pose simple (×1)");
+      };
 
       bottomBar.innerHTML = `
+        <button class="tool-btn ${currentTool==='pan'?'active':''}" data-t="pan">
+          <svg viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-4 0v4M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8l-1.5-1.5a2 2 0 0 0-2.8 2.8l5.3 5.3A4 4 0 0 0 9.8 22H15a5 5 0 0 0 5-5v-4a2 2 0 0 0-2-2z"/></svg><span>Main</span>
+        </button>
+        <button class="tool-btn ${currentTool==='move'?'active':''}" data-t="move">
+          <svg viewBox="0 0 24 24"><polyline points="5 9 2 12 5 15"/><polyline points="9 5 12 2 15 5"/><polyline points="15 19 12 22 9 19"/><polyline points="19 9 22 12 19 15"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="12" y1="2" x2="12" y2="22"/></svg><span>Déplacer</span>
+        </button>
         <button class="tool-btn ${currentTool==='wall'?'active':''}" data-t="wall">
           <svg viewBox="0 0 24 24"><line x1="4" y1="20" x2="20" y2="4" stroke-width="3" stroke-linecap="round"/></svg><span>Mur</span>
         </button>
@@ -3595,6 +4056,9 @@
         </button>
         <button class="tool-btn ${currentTool==='scale'?'active':''}" data-t="scale">
           <svg viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg><span>Échelle</span>
+        </button>
+        <button class="tool-btn ${currentTool==='measure'?'active':''}" data-t="measure">
+          <svg viewBox="0 0 24 24"><path d="M3 17L17 3l4 4L7 21H3v-4z"/><line x1="12" y1="8" x2="14" y2="10"/><line x1="8" y1="12" x2="10" y2="14"/></svg><span>Mètre</span>
         </button>
         <button class="tool-btn ${currentTool==='note'?'active':''}" data-t="note">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><text x="12" y="16" text-anchor="middle" font-size="11" fill="currentColor" stroke="none" font-weight="bold">1</text></svg><span>Note</span>
@@ -3639,12 +4103,18 @@
           <span>✂️ Dissocier</span>
         </button>
         <button class="tool-btn export-action" id="btnExportSVG">
-          <span>⬇ Exporter SVG</span>
+          <span>⬇ SVG</span>
+        </button>
+        <button class="tool-btn export-action" id="btnExportPNG" style="background:#0f766e;">
+          <span>🖼 PNG</span>
         </button>
       `;
       document.getElementById('btnMerge').onclick = mergeSelectedSegments;
       document.getElementById('btnUnmerge').onclick = unmergeSelected;
       document.getElementById('btnExportSVG').onclick = exportSVG;
+      document.getElementById('btnExportPNG').onclick = exportPNG;
+      const bNorth = document.getElementById('btnNorth');
+      if (bNorth) bNorth.onclick = () => { northAngle = (northAngle + 15) % 360; updateUI(); render(); };
     }
 
     const bUndo = document.getElementById('btnUndo');
@@ -4487,7 +4957,8 @@
       metersPerGrid,
       elements: JSON.parse(JSON.stringify(elements)),
       customPierStrokes: JSON.parse(JSON.stringify(customPierStrokes)),
-      customBaieStrokes: JSON.parse(JSON.stringify(customBaieStrokes))
+      customBaieStrokes: JSON.parse(JSON.stringify(customBaieStrokes)),
+      phaseLabels: { ...PHASE_LABELS }
     };
   }
 
@@ -4499,6 +4970,7 @@
     if (proj.metersPerGrid > 0.1) metersPerGrid = proj.metersPerGrid;
     if (Array.isArray(proj.customPierStrokes)) customPierStrokes = JSON.parse(JSON.stringify(proj.customPierStrokes));
     if (Array.isArray(proj.customBaieStrokes)) customBaieStrokes = JSON.parse(JSON.stringify(proj.customBaieStrokes));
+    if (proj.phaseLabels && typeof proj.phaseLabels === 'object') PHASE_LABELS = { ...PHASE_LABELS, ...proj.phaseLabels };
     currentProjectId = proj.id || null;
     currentProjectName = proj.name || '';
     selectedIds.clear();
@@ -4641,6 +5113,108 @@
       }
     };
     reader.readAsText(file);
+  });
+
+  // --- GESTIONNAIRE DE PHASES CHRONOLOGIQUES (NOMS PERSONNALISABLES) ---
+  const phasesModal = document.getElementById('phasesModal');
+  const phasesListEl = document.getElementById('phasesList');
+  const chkShowPhases = document.getElementById('chkShowPhases');
+  const PHASE_KEYS = ['none', 'roman', 'gothique', 'moderne', 'restitue'];
+
+  function renderPhasesModal() {
+    chkShowPhases.checked = showPhases;
+    phasesListEl.innerHTML = '';
+    PHASE_KEYS.forEach(k => {
+      const row = document.createElement('div');
+      row.className = 'phase-row';
+      const isAct = activePhase === k;
+      const isHid = hiddenPhases.has(k);
+      row.innerHTML = `
+        <span class="phase-dot" style="background:${PHASE_COLORS[k]};"></span>
+        <input type="text" value="${(PHASE_LABELS[k] || '').replace(/"/g, '&quot;')}" data-pk="${k}" placeholder="Nom de la phase">
+        <button class="top-btn ${isAct ? 'primary' : ''}" data-act="select">${isAct ? 'Active' : 'Choisir'}</button>
+        <button class="top-btn ${isHid ? 'danger' : ''}" data-act="vis" title="Afficher / Masquer cette phase">${isHid ? '🙈' : '👁️'}</button>
+      `;
+      row.querySelector('input').addEventListener('input', e => {
+        PHASE_LABELS[k] = e.target.value.trim() || k;
+        persistLocal();
+        updateUI();
+      });
+      row.querySelector('[data-act="select"]').onclick = () => {
+        activePhase = k;
+        if (k !== 'none') showPhases = true;
+        renderPhasesModal(); updateUI(); render();
+      };
+      row.querySelector('[data-act="vis"]').onclick = () => {
+        if (hiddenPhases.has(k)) hiddenPhases.delete(k);
+        else { hiddenPhases.add(k); showPhases = true; }
+        renderPhasesModal(); updateUI(); render();
+      };
+      phasesListEl.appendChild(row);
+    });
+  }
+
+  function openPhasesModal() {
+    renderPhasesModal();
+    phasesModal.classList.add('open');
+  }
+
+  chkShowPhases.addEventListener('change', e => {
+    showPhases = e.target.checked;
+    updateUI(); render();
+  });
+  document.getElementById('phasesClose').onclick = () => {
+    phasesModal.classList.remove('open');
+    persistLocal(); updateUI(); render();
+  };
+  phasesModal.addEventListener('click', e => {
+    if (e.target === phasesModal) { phasesModal.classList.remove('open'); persistLocal(); updateUI(); render(); }
+  });
+
+  // --- ÉCRAN DE CHARGEMENT (SPLASH SCREEN) ---
+  const splashEl = document.getElementById('splashScreen');
+  if (splashEl) {
+    const hideSplash = () => splashEl.classList.add('hidden');
+    splashEl.addEventListener('click', hideSplash);
+    setTimeout(hideSplash, 1150);
+  }
+
+  // --- FOND DE PLAN CALIBRÉ (JPG / PNG) ---
+  const bgModal = document.getElementById('bgModal');
+  const bgFileInput = document.getElementById('bgFileInput');
+  document.getElementById('bgClose').onclick = () => bgModal.classList.remove('open');
+  bgModal.addEventListener('click', e => { if (e.target === bgModal) bgModal.classList.remove('open'); });
+  document.getElementById('btnBgUpload').onclick = () => { bgFileInput.value = ''; bgFileInput.click(); };
+  bgFileInput.addEventListener('change', e => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        bgImage = img; bgDataUrl = reader.result;
+        bgConfig = { x: 0, y: 0, scale: 600 / Math.max(img.width, img.height), opacity: 0.4, visible: true };
+        updateUI(); render();
+        showToast("Fond de plan chargé — utilise Étalonner (2 pts) pour l'échelle");
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+  document.getElementById('btnBgCalib').onclick = () => {
+    if (!bgImage) { alert("Importe d'abord une image de fond."); return; }
+    bgCalibrating = true; bgCalibPts = [];
+    bgModal.classList.remove('open');
+    showToast("Clique sur le 1ᵉʳ point de référence sur le fond de plan");
+  };
+  document.getElementById('btnBgRemove').onclick = () => {
+    bgImage = null; bgDataUrl = null; bgCalibrating = false; bgCalibPts = [];
+    updateUI(); render(); showToast("Fond de plan retiré");
+  };
+  document.getElementById('slBgOpacity').addEventListener('input', e => {
+    bgConfig.opacity = Number(e.target.value) / 100;
+    document.getElementById('valBgOpacity').textContent = `${e.target.value}%`;
+    render();
   });
 
   loadLocal();
